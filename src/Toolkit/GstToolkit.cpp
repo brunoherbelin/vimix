@@ -35,32 +35,46 @@ namespace fs = std::filesystem;
 
 #include "GstToolkit.h"
 
-static void gl_flush(GstGLContext *context, gpointer)
+static void gl_finish(GstGLContext *context, gpointer)
 {
-    context->gl_vtable->Flush();
+    context->gl_vtable->Finish();
 }
 
-guint GstToolkit::mapGLMemory(GstMemory *mem, GstMapInfo *map)
+bool GstToolkit::prepareGLMemory(GstBuffer *buf)
 {
-    if (mem == nullptr || map == nullptr || !gst_is_gl_memory(mem))
-        return 0;
+    GstMemory *mem = buf ? gst_buffer_peek_memory(buf, 0) : nullptr;
+    if (mem == nullptr || !gst_is_gl_memory(mem))
+        return false;
 
-    // an upload happens on mapping for GL only when data is pending
-    const bool upload = GST_MEMORY_FLAG_IS_SET(mem, GST_GL_BASE_MEMORY_TRANSFER_NEED_UPLOAD);
+    GstGLContext *context = ((GstGLBaseMemory *) mem)->context;
 
-    if (!gst_memory_map(mem, map, (GstMapFlags) (GST_MAP_READ | GST_MAP_GL)))
-        return 0;
+    // data still pending in system memory is uploaded on mapping for GL
+    if (GST_MEMORY_FLAG_IS_SET(mem, GST_GL_BASE_MEMORY_TRANSFER_NEED_UPLOAD)) {
+        GstMapInfo map;
+        if (!gst_memory_map(mem, &map, (GstMapFlags) (GST_MAP_READ | GST_MAP_GL)))
+            return false;
+        gst_memory_unmap(mem, &map);
+        // the sync point of the buffer (if any) precedes this upload: wait for all
+        gst_gl_context_thread_add(context, gl_finish, nullptr);
+        return true;
+    }
 
-    if (upload)
-        gst_gl_context_thread_add(((GstGLBaseMemory *) mem)->context, gl_flush, nullptr);
+    // wait for the GPU to complete the GStreamer commands writing the texture
+    // (waiting on a sync point flushes the GStreamer context)
+    GstGLSyncMeta *sync_meta = gst_buffer_get_gl_sync_meta(buf);
+    if (sync_meta)
+        gst_gl_sync_meta_wait_cpu(sync_meta, sync_meta->context);
+    else
+        gst_gl_context_thread_add(context, gl_finish, nullptr);
 
-    return *(guint *) map->data;
+    return true;
 }
 
-void GstToolkit::unmapGLMemory(GstMemory *mem, GstMapInfo *map)
+guint GstToolkit::textureGLMemory(GstMemory *mem)
 {
-    if (mem != nullptr && map != nullptr)
-        gst_memory_unmap(mem, map);
+    if (mem == nullptr || !gst_is_gl_memory(mem))
+        return 0;
+    return gst_gl_memory_get_texture_id((GstGLMemory *) mem);
 }
 
 bool GstToolkit::isRGBFormat(const std::string &format)

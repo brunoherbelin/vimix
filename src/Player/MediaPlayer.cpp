@@ -1490,8 +1490,7 @@ void MediaPlayer::init_texture(guint index)
             GstMemory *mem = gst_buffer_peek_memory(frame_[index].buffer, 0);
 
             if (mem && gst_is_gl_memory(mem)) {
-                GstMapInfo glmap;
-                guint gst_tex_id = GstToolkit::mapGLMemory(mem, &glmap);
+                guint gst_tex_id = GstToolkit::textureGLMemory(mem);
 
                 if (gst_tex_id > 0) {
                     // Copy from GStreamer GL texture to our texture using FBO
@@ -1506,7 +1505,6 @@ void MediaPlayer::init_texture(guint index)
 
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
                     glDeleteFramebuffers(1, &fbo);
-                    GstToolkit::unmapGLMemory(mem, &glmap);
 
                     gl_memory_used = true;
                 }
@@ -1585,8 +1583,7 @@ void MediaPlayer::fill_texture(guint index)
 
             if (mem && gst_is_gl_memory(mem)) {
                 // FAST PATH: Direct GL texture extraction from GStreamer
-                GstMapInfo glmap;
-                guint gst_tex_id = GstToolkit::mapGLMemory(mem, &glmap);
+                guint gst_tex_id = GstToolkit::textureGLMemory(mem);
 
                 if (gst_tex_id > 0) {
                     // Use FBO to copy from GStreamer's texture to our texture
@@ -1604,7 +1601,6 @@ void MediaPlayer::fill_texture(guint index)
                     glBindTexture(GL_TEXTURE_2D, 0);
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
                     glDeleteFramebuffers(1, &fbo);
-                    GstToolkit::unmapGLMemory(mem, &glmap);
 
                     // Success - no need for CPU path
                     return;
@@ -2090,6 +2086,13 @@ double MediaPlayer::updateFrameRate() const
 
 bool MediaPlayer::fill_frame(GstBuffer *buf, FrameStatus status, const GstSegment *segment)
 {
+#ifdef USE_GST_OPENGL_SYNC_HANDLER
+    // make the GPU texture ready before giving it to the rendering thread
+    // (waiting here, in the streaming thread, and before locking the frame)
+    if (use_gl_memory_ && buf != NULL)
+        GstToolkit::prepareGLMemory(buf);
+#endif
+
     // Do NOT overwrite an unread EOS
     if ( frame_[write_index_].status == EOS )
         write_index_ = (write_index_ + 1) % N_VFRAME;
