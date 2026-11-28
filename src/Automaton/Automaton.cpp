@@ -79,7 +79,7 @@ bool Automaton::accepts (Type t, View::Mode m)
     return false;
 }
 
-Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), stop_at_(RESUME_UNSET), time_(0.0),
+Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), sync_(true), shot_(0.0), replay_(false), shot_from_(RESUME_UNSET), stop_at_(RESUME_UNSET), time_(0.0),
     period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false),
     progress_(0.0), uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
 {
@@ -151,10 +151,16 @@ void Automaton::setPaused (bool on)
     // (stop time is computed again in animate)
     stop_at_ = RESUME_UNSET;
     if (on) {
+        // playing one cycle: cannot pause
+        if (!canPause())
+            return;
         // pausing while waiting to resume: stay still
+        // (one cycle playing while waiting to play again: continue)
         if (resuming_) {
-            paused_ = true;
+            if (loop_ || shot_from_ == RESUME_UNSET)
+                paused_ = true;
             resuming_ = false;
+            replay_ = false;
         }
         // playing: pause at next beat (see animate)
         else if (!paused_)
@@ -177,12 +183,23 @@ void Automaton::hold ()
     paused_ = true;
     pausing_ = false;
     resuming_ = false;
+    replay_ = false;
     stop_at_ = RESUME_UNSET;
+    shot_from_ = RESUME_UNSET;
 }
 
 void Automaton::restart (double beats)
 {
     stop_at_ = RESUME_UNSET;
+    // one cycle: play again from the start, at the next beat if synced, now otherwise
+    // (continues to play until then, see animate)
+    if (!loop_) {
+        replay_ = true;
+        paused_ = false;
+        pausing_ = false;
+        setResuming(true);
+        return;
+    }
     // beat time where the cycle starts: on the beat
     const double start = std::ceil(beats - 1e-6);
     // the state is the start of the cycle at that time
@@ -195,10 +212,40 @@ void Automaton::restart (double beats)
     resume_at_ = start;
 }
 
+void Automaton::changeMode (bool loop, bool sync)
+{
+    const bool was_loop = loop_;
+    loop_ = loop;
+    sync_ = sync;
+    // compute again when to stop or to resume (see animate)
+    stop_at_ = RESUME_UNSET;
+    resume_at_ = RESUME_UNSET;
+    // one cycle: start the shot from the current progress in the cycle
+    if (was_loop && !loop_) {
+        shot_ = AutomatonMath::progress(time_, period_, offset_);
+        shot_from_ = RESUME_UNSET;
+    }
+    // looping again: at the same progress in the cycle (when paused)
+    else if (!was_loop && loop_) {
+        time_ = offset_ + std::min(shot_, 1.0) * period_;
+        replay_ = false;
+    }
+}
+
 void Automaton::setLoop (bool on)
 {
-    loop_ = on;
-    stop_at_ = RESUME_UNSET;
+    changeMode(on, sync_);
+}
+
+void Automaton::setSync (bool on)
+{
+    changeMode(loop_, on);
+}
+
+void Automaton::setShot (double u)
+{
+    shot_ = std::max(0.0, std::min(u, 1.0));
+    shot_from_ = RESUME_UNSET;
 }
 
 void Automaton::setPeriod (double p)
@@ -206,6 +253,9 @@ void Automaton::setPeriod (double p)
     // a period is at least 1/16th of a beat
     period_ = std::max(p, 1.0 / 16.0);
     stop_at_ = RESUME_UNSET;
+    // a shot playing continues at the same progress
+    if (shot_from_ != RESUME_UNSET)
+        shot_from_ = time_ - shot_ * period_;
 }
 
 void Automaton::setOffset (double o)
@@ -257,6 +307,49 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
                                1.f / std::max(std::abs(frame_->scale_.y), 1e-3f), 1.f );
     root_->translation_ = glm::vec3( -frame_->translation_.x * root_->scale_.x,
                                      -frame_->translation_.y * root_->scale_.y, 0.f );
+    // one cycle (not looping): a shot on its own clock, from the start to the end
+    // of the cycle, not aligned with cycles in beats (the phase is not used, and
+    // never shifted). It starts at the next beat if synced, now otherwise.
+    if (!loop_) {
+        time_ = beats;
+        // (pause pending when changed from loop)
+        if (pausing_) {
+            pausing_ = false;
+            paused_ = true;
+            shot_from_ = RESUME_UNSET;
+        }
+        // playing: beat time of the start of the shot
+        if (!paused_ && !resuming_ && shot_from_ == RESUME_UNSET)
+            shot_from_ = beats - shot_ * period_;
+        // waiting to play (again)
+        if (resuming_) {
+            if (resume_at_ == RESUME_UNSET)
+                resume_at_ = sync_ ? std::ceil(beats - 1e-6) : beats;
+            if (beats >= resume_at_) {
+                // from the start if played again, or if at the end
+                if (replay_ || shot_ >= 1.0)
+                    shot_ = 0.0;
+                shot_from_ = resume_at_ - shot_ * period_;
+                resuming_ = false;
+                replay_ = false;
+                resume_at_ = RESUME_UNSET;
+            }
+        }
+        // the shot plays (also while waiting to play again) until its end
+        if (shot_from_ != RESUME_UNSET) {
+            shot_ = std::max(0.0, std::min(1.0, (beats - shot_from_) / period_));
+            if (shot_ >= 1.0) {
+                shot_from_ = RESUME_UNSET;
+                if (!resuming_)
+                    paused_ = true;
+            }
+        }
+        // (guard against 1.0, the progress in a cycle)
+        progress_ = std::min(shot_, std::nextafter(1.0, 0.0));
+        motion();
+        updateGrips();
+        return;
+    }
     if (resuming_) {
         // first beat time from which the motion can continue where it stopped
         // (resume immediately if on the same beat)
@@ -284,23 +377,10 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
         }
     }
     if (!paused_ && !resuming_) {
-        // pause pending or not looping: play until stop time, then pause
-        if (!loop_ || pausing_) {
-            if (stop_at_ == RESUME_UNSET) {
-                stop_at_ = HUGE_VAL;
-                // not looping: end of the current cycle (a full cycle if at its very end)
-                // NB: from beats and not time_, which is the time of pause when
-                // just resumed (and the offset was shifted to resume)
-                if (!loop_) {
-                    const double p = AutomatonMath::progress(beats, period_, offset_);
-                    stop_at_ = beats + (1.0 - p) * period_;
-                    if (stop_at_ - beats < 1e-3 * period_)
-                        stop_at_ += period_;
-                }
-                // pausing: next beat (immediately if on the beat)
-                if (pausing_)
-                    stop_at_ = std::min(stop_at_, std::ceil(beats - 1e-6));
-            }
+        // pause pending: play until the next beat (immediately if on the beat), then pause
+        if (pausing_) {
+            if (stop_at_ == RESUME_UNSET)
+                stop_at_ = std::ceil(beats - 1e-6);
             if (beats >= stop_at_) {
                 beats = stop_at_;
                 paused_ = true;

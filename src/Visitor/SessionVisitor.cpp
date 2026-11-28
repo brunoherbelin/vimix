@@ -1313,6 +1313,9 @@ void SessionVisitor::visit (Automaton& a)
     node->SetAttribute("shape", a.shape());
     node->SetAttribute("reverse", a.reverse());
     node->SetAttribute("loop", a.loop());
+    node->SetAttribute("sync", a.sync());
+    if (!a.loop())
+        node->SetAttribute("shot", a.shot());
     xmlCurrent_->InsertEndChild(node);
 
     XMLElement *controls = xmlDoc_->NewElement( "controls" );

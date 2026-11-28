@@ -85,6 +85,9 @@ public:
     // where it stopped (the phase is unchanged). Either can be cancelled while pending.
     inline bool paused () const { return paused_; }
     void setPaused (bool on);
+    // a cycle playing once (not looping) cannot be paused: it plays to its end
+    // (but play waiting to start can be cancelled)
+    inline bool canPause () const { return loop_ || paused_ || resuming_; }
     // waiting for the next beat to pause
     inline bool pausing () const { return pausing_; }
     // beat time when motion will stop (valid while pausing, after first animate)
@@ -98,11 +101,20 @@ public:
     inline double resumeTime () const { return resume_at_; }
     // start the cycle at the next beat (holding at start until then), and play
     // (the phase of the cycle changes to start on that beat)
+    // One cycle: play again from the start (at the next beat if synced, now otherwise)
     void restart (double beats);
-    // A looping automaton repeats its cycle indefinitely. Otherwise, it plays
-    // until the end of its cycle and pauses (waiting to be played again)
+    // A looping automaton repeats its cycle indefinitely. Otherwise, it plays one cycle
+    // (a shot), from the start to the end, on its own clock (see sync), and pauses
     inline bool loop () const { return loop_; }
     void setLoop (bool on);
+    // Sync to beat (one cycle only): the shot starts at the next beat, or now otherwise.
+    // In both cases, the shot is not aligned with the cycles of beats (the phase is
+    // not used, and never shifted). Looping is always synced.
+    inline bool sync () const { return sync_; }
+    void setSync (bool on);
+    // progress in the single shot, from 0 (start) to 1 (end)
+    inline double shot () const { return shot_; }
+    void setShot (double u);
 
     // timing (in beats)
     inline double period () const { return period_; }
@@ -157,6 +169,8 @@ public:
     static constexpr double RESUME_UNSET = -1e300;
 
 protected:
+    // change loop and sync modes (switching to or from the single shot)
+    void changeMode (bool loop, bool sync);
     Automaton (View::Mode m, uint64_t id);
 
     // update state and moving graphics according to progress_
@@ -195,6 +209,10 @@ protected:
     bool resuming_;
     double resume_at_;
     bool loop_;
+    bool sync_;
+    double shot_;
+    bool replay_;
+    double shot_from_;
     double stop_at_;
     double time_;
     double period_;

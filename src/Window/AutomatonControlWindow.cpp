@@ -411,6 +411,9 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             ImGui::PopStyleColor();
 
 
+        // one cycle (not looping): a shot on its own clock
+        const bool once = !a->loop();
+
         // clic in the timeline also selects
         ImGui::SetCursorScreenPos(ImVec2(x0, y));
         if (ImGui::InvisibleButton("##row", ImVec2(std::max(1.f, x1 - x0), row_h)))
@@ -419,18 +422,20 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         // - shift its phase (by quarters of beat)
         // - or scale its cycle duration, stretching from the start of the cycle
         //   at the left of the timeline (fixed when starting to drag)
+        // (one cycle: no phase, scaling from the left of the timeline)
+        const int drag_mode = once ? 1 : drag_mode_;
         if (selected) {
             if (ImGui::IsItemActivated()) {
                 drag_offset_ = a->offset();
                 drag_period_ = a->period();
-                drag_anchor_ = drag_offset_ + std::floor((page - drag_offset_) / drag_period_) * drag_period_;
+                drag_anchor_ = once ? page : drag_offset_ + std::floor((page - drag_offset_) / drag_period_) * drag_period_;
                 drag_anchor_x_ = X(drag_anchor_);
                 drag_span_ = span;
                 drag_page_ = page;
             }
             if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                 const ImVec2 delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
-                if (drag_mode_ == 0) {
+                if (drag_mode == 0) {
                     const double d = double(delta.x / (x1 - x0)) * span;
                     a->setOffset( std::round((drag_offset_ + d) * 4.0) / 4.0 );
                 }
@@ -444,7 +449,8 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                     p = std::min(64.0, std::max(0.25, p));
                     // a cycle still starts at the anchor (exact: no rounding needed)
                     a->setPeriod(p);
-                    a->setOffset( drag_anchor_ - p * std::floor(drag_anchor_ / p) );
+                    if (!once)
+                        a->setOffset( drag_anchor_ - p * std::floor(drag_anchor_ / p) );
                 }
             }
             if (ImGui::IsItemDeactivated()) {
@@ -459,7 +465,9 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         }
         if (ImGui::IsItemHovered()) {
             char info[64];
-            if (std::abs(a->offset()) < 1e-6)
+            if (once)
+                snprintf(info, 64, "%g beat%s, one cycle", a->period(), a->period() == 1.0 ? "" : "s");
+            else if (std::abs(a->offset()) < 1e-6)
                 snprintf(info, 64, "%g beat%s / cycle, no phase shift", a->period(), a->period() == 1.0 ? "" : "s");
             else
                 snprintf(info, 64, "%g beat%s / cycle, shift by %+g", a->period(), a->period() == 1.0 ? "" : "s", a->offset());
@@ -470,8 +478,10 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         if (selected) {
             // filled rect on the active mode
             const float ym = y + 0.5f * row_h;
-            dl->AddRectFilled(ImVec2(xb, drag_mode_ == 0 ? y + 2.f : ym), ImVec2(xb + period_w, drag_mode_ == 0 ? ym : y + row_h - 2.f),
+            dl->AddRectFilled(ImVec2(xb, drag_mode == 0 ? y + 2.f : ym), ImVec2(xb + period_w, drag_mode == 0 ? ym : y + row_h - 2.f),
                               ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+            // (no phase for single shot)
+            ImGuiToolkit::PushDisabled(once);
             ImGui::SetCursorScreenPos(ImVec2(xb, y + 1.f));
             if (ImGuiToolkit::IconButton(ICON_VI_PHASE_SHIFT, "Phase shift\nDrag timeline to shift cycle in time"))
                 drag_mode_ = 0;
@@ -485,6 +495,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                 a->setOffset(0.0);
                 Action::manager().store(a->name() + ": Phase");
             }
+            ImGuiToolkit::PopDisabled(once);
             // shape of the motion curve
             static std::vector< std::pair<int, int> > icons_shape = { {ICON_VI_MOTION_LINEAR}, {ICON_VI_MOTION_SMOOTH}, {ICON_VI_MOTION_PULSE} };
             static std::vector< std::string > tooltips_shape = { "Linear curve", "Smooth curve", "Pulse curve" };
@@ -507,46 +518,64 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         const ImU32 col_mark  = ImGui::GetColorU32(AUTOMATON_IMGUI_COLOR(a->active() ? AUTOMATON_ALPHA_MARK : AUTOMATON_ALPHA_MARK_DISABLED));
         const float width_curve = selected ? 2.5f : 1.5f;
 
-        // motion curve over the page of time
-        const float top = y + 5.f, low = y + row_h - 5.f;
-        const int N = std::max(8, int((x1 - x0) / 2.f));
-        std::vector<ImVec2> points;
-        points.reserve(N + 1);
-        for (int k = 0; k <= N; ++k) {
-            const double t = page + span * double(k) / double(N);
-            const float u = float(AutomatonMath::progress(t, a->period(), a->offset()));
-            points.push_back( ImVec2(X(t), low - (low - top) * a->curve(u)) );
-        }
-        dl->AddPolyline(points.data(), (int) points.size(), col_curve, false, width_curve);
+        // play head of the automaton: moving with beats when playing,
+        // otherwise frozen at the location of pause (first occurrence in this page)
+        const bool still = a->paused() || a->resuming();
+        double th = beats;
+        if (still)
+            th = a->time() - a->period() * std::floor((a->time() - page) / a->period());
 
-        // events: start of cycles and remarkable instants
+        // one cycle (not looping): a shot on its own clock, left aligned
+        // (the moment it will start is shown in beats, see below)
+        double t_start = page, t_end = page + span;
+        if (once) {
+            t_end = t_start + a->period();
+            th = t_start + a->shot() * a->period();
+        }
+
+        // motion curve over the page of time (over the cycle if one only)
+        const float top = y + 5.f, low = y + row_h - 5.f;
+        const double t0 = std::max(page, t_start), t1 = std::min(page + span, t_end);
+        if (t1 > t0) {
+            const int N = std::max(2, int((X(t1) - X(t0)) / 2.f));
+            std::vector<ImVec2> points;
+            points.reserve(N + 1);
+            for (int k = 0; k <= N; ++k) {
+                const double t = t0 + (t1 - t0) * double(k) / double(N);
+                const float u = once ? float(std::min((t - t_start) / a->period(), std::nextafter(1.0, 0.0)))
+                                     : float(AutomatonMath::progress(t, a->period(), a->offset()));
+                points.push_back( ImVec2(X(t), low - (low - top) * a->curve(u)) );
+            }
+            dl->AddPolyline(points.data(), (int) points.size(), col_curve, false, width_curve);
+        }
+
+        // events: start of cycles and remarkable instants (and end of cycle if one only)
         std::vector<float> events = a->events();
         events.insert(events.begin(), 0.f);
-        const double c0 = AutomatonMath::cycle(page, a->period(), a->offset());
-        for (double c = c0; c <= c0 + std::ceil(span / a->period()) + 1.0; c += 1.0) {
+        if (once)
+            events.push_back(1.f);
+        const double c0 = once ? 0.0 : AutomatonMath::cycle(page, a->period(), a->offset());
+        const double c1 = once ? 0.0 : c0 + std::ceil(span / a->period()) + 1.0;
+        const double origin_cycles = once ? t_start : a->offset();
+        for (double c = c0; c <= c1; c += 1.0) {
             for (size_t e = 0; e < events.size(); ++e) {
-                const double t = a->offset() + (c + events[e]) * a->period();
+                const double t = origin_cycles + (c + events[e]) * a->period();
                 if (t < page - 1e-6 || t > page + span + 1e-6)
                     continue;
                 const float x = X(t);
-                dl->AddLine(ImVec2(x, y + 2.f), ImVec2(x, y + row_h - 2.f), col_mark, e == 0 ? 2.f : 1.f);
+                const bool bound = e == 0 || (once && e + 1 == events.size());
+                dl->AddLine(ImVec2(x, y + 2.f), ImVec2(x, y + row_h - 2.f), col_mark, bound ? 2.f : 1.f);
                 if (selected)
                     marks.push_back(x);
             }
         }
 
-        // play head of the automaton: moving with beats when playing,
-        // otherwise frozen at the location of pause (first occurrence in this page)
-        // (gray if disabled, like the selectable of the row)
+        // play head of the automaton (gray if disabled, like the selectable of the row)
         const ImU32 col_head = a->active() ? ImGui::GetColorU32(ImGuiToolkit::HighlightColor())
                                             : ImGui::GetColorU32(ImGuiCol_FrameBg);
-        const bool still = a->paused() || a->resuming();
-        double th = beats;
-        if (still)
-            th = a->time() - a->period() * std::floor((a->time() - page) / a->period());
         if (th >= page - 1e-6 && th <= page + span + 1e-6) {
             const float x = X(th);
-            if (!a->resuming())
+            if (once || !a->resuming())
                 dl->AddLine(ImVec2(x, y + 2.f), ImVec2(x, y + row_h - 2.f), col_head, 2.f);
             dl->AddCircleFilled(ImVec2(x, low - (low - top) * a->curve(float(a->progress()))), 4.f, col_head);
         }
@@ -663,26 +692,41 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         Action::manager().store(a->name() + ": Restart");
     }
     if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip("Restart\nStart cycle at the next beat");
+        ImGuiToolkit::ToolTip(!a->loop() ? (a->sync() ? "Restart\nPlay from the start at the next beat"
+                                                      : "Restart\nPlay from the start now")
+                                         : "Restart\nStart cycle at the next beat");
 
     // play / pause toggle (stopped, or about to stop)
+    // One cycle is played (or played again from the start), never paused
     ImGui::SameLine(0, h_space);
+    const bool once = !a->loop();
     const bool stopped = a->paused() || a->pausing();
-    if (ImGui::Button(stopped ? ICON_FA_PLAY : ICON_FA_PAUSE,
+    if (ImGui::Button(stopped || once ? ICON_FA_PLAY : ICON_FA_PAUSE,
                       ImVec2(ImGui::GetFrameHeightWithSpacing(), 0))) {
-        rig->lock();
-        a->setPaused( !stopped );
-        rig->unlock();
-        Action::manager().store(a->name() + (stopped ? ": Play" : ": Pause"));
+        // (one cycle waiting to start: nothing to do)
+        if (stopped || !once || !a->resuming()) {
+            const bool replay = once && !stopped;
+            rig->lock();
+            if (replay)
+                a->restart( Metronome::manager().beats() );
+            else
+                a->setPaused( !stopped );
+            rig->unlock();
+            Action::manager().store(a->name() + (replay ? ": Play again" : stopped ? ": Play" : ": Pause"));
+        }
     }
     if (ImGui::IsItemHovered()) {
-        const std::string when = rig->phaseLock() ? "when the cycle comes back to this point" : "at the next beat";
+        const std::string when = once ? (a->sync() ? "at the next beat" : "now")
+                                      : rig->phaseLock() ? "when the cycle comes back to this point" : "at the next beat";
         std::string tip;
-        if (a->pausing())
+        if (once)
+            tip = a->resuming() ? "Play\nWaiting to start " + when
+                                : stopped ? "Play\nPlay the cycle once, starting " + when
+                                          : "Play\nPlay again from the start, " + when;
+        else if (a->pausing())
             tip = "Play\nCancel pause and continue motion";
         else if (a->paused())
-            tip = a->loop() ? "Play\nContinue motion " + when
-                            : "Play\nPlay until the end of the cycle, starting " + when;
+            tip = "Play\nContinue motion " + when;
         else if (a->resuming())
             tip = "Pause\nCancel play and stay still";
         else
@@ -690,13 +734,14 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         ImGuiToolkit::ToolTip(tip.c_str());
     }
 
-    // waiting for the next beat to resume or to pause
+    // waiting for the next beat to start, to resume or to pause
     if (a->resuming() || a->pausing()) {
         ImGui::SameLine(0, h_space);
         ImGui::AlignTextToFramePadding();
         ImGui::Text(ICON_FA_HOURGLASS_HALF);
         if (ImGui::IsItemHovered())
             ImGuiToolkit::ToolTip(a->pausing() ? "Waiting for the next beat to pause"
+                                  : once ? "Waiting for the next beat to start"
                                   : rig->phaseLock() ? "Waiting for the cycle to come back to this point"
                                                      : "Waiting for the next beat to continue");
     }
@@ -712,7 +757,7 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
     const float x_left  = ImGui::GetCursorScreenPos().x;
     const float x_right = top.x + bar_width;
-    const float w_icons = bar_height * (directional ? 2.f : 1.f);
+    const float w_icons = bar_height * ((directional ? 2.f : 1.f) + (a->loop() ? 0.f : 1.f));
     const float w_sep   = ImGui::CalcTextSize("|").x + 2.f * h_space;
     float w_combo = 0.f;
     if (pa && !pa->links().empty()) {
@@ -748,6 +793,21 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         a->setLoop(current_loop > 0);
         rig->unlock();
         Action::manager().store(a->name() + (a->loop() ? ": Loop" : ": One cycle"));
+    }
+
+    // sync to beat (one cycle only, looping is always synced)
+    if (!a->loop()) {
+        ImGui::SameLine(0, h_space);
+        static std::vector< std::pair<int, int> > icons_sync = { {ICON_VI_SYNC_NONE}, {ICON_VI_SYNC_BEAT} };
+        static std::vector< std::string > tooltips_sync = { "Single shot\nPlay, pause and restart now, on its own clock (not aligned with beats)",
+                                                            "Sync to beat\nPlay, pause and restart at the next beat" };
+        int current_sync = a->sync() ? 1 : 0;
+        if (ImGuiToolkit::IconMultistate(icons_sync, &current_sync, tooltips_sync)) {
+            rig->lock();
+            a->setSync(current_sync > 0);
+            rig->unlock();
+            Action::manager().store(a->name() + (a->sync() ? ": Sync to beat" : ": Single shot"));
+        }
     }
 
     // Separator

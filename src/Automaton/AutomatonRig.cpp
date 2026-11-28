@@ -566,7 +566,7 @@ void AutomatonRig::setPhaseLock (bool on)
 bool AutomatonRig::allPaused () const
 {
     for (auto a : automatons_)
-        if (!a->paused() && !a->pausing())
+        if (!a->paused() && !a->pausing() && a->canPause())
             return false;
     return !automatons_.empty();
 }
@@ -974,11 +974,29 @@ void AutomatonRig::doubleclic ()
     if (grab_.bot == nullptr || grab_.grip == Automaton::GRIP_ADD_KEY || grab_.grip == Automaton::GRIP_REMOVE_KEY)
         return;
     Automaton *a = grab_.bot;
+    std::string label;
     {
         std::lock_guard<std::mutex> lock(access_);
-        a->setPaused( !a->paused() && !a->pausing() );
+        // one cycle playing: play again from the start
+        // (nothing to do if waiting to start)
+        if (!a->loop() && !a->paused()) {
+            if (!a->resuming()) {
+                a->restart(beats_);
+                label = ": Play again";
+            }
+        }
+        else if (a->paused() || a->pausing()) {
+            a->setPaused(false);
+            label = ": Play";
+        }
+        // (playing one cycle cannot be paused)
+        else if (a->canPause()) {
+            a->setPaused(true);
+            label = ": Pause";
+        }
     }
-    Action::manager().store(a->name() + (a->paused() || a->pausing() ? ": Pause" : ": Play"));
+    if (!label.empty())
+        Action::manager().store(a->name() + label);
 }
 
 void AutomatonRig::cancel ()

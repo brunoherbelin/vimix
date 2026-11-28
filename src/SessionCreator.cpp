@@ -642,6 +642,9 @@ void SessionLoader::loadAutomatons(tinyxml2::XMLElement *automatonsNode)
         a->setShape( node->IntAttribute("shape", a->shape()) );
         a->setReverse( node->BoolAttribute("reverse", false) );
         a->setLoop( node->BoolAttribute("loop", true) );
+        a->setSync( node->BoolAttribute("sync", true) );
+        if (!a->loop())
+            a->setShot( node->DoubleAttribute("shot", a->shot()) );
 
         XMLElement *controlsNode = node->FirstChildElement("controls");
         if (controlsNode) {
