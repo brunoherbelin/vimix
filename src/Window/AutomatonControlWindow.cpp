@@ -255,6 +255,17 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         }
     }
 
+    // phase lock (of the session), on the right of the beats grid:
+    // play and pause do not shift the cycles
+    ImGui::SetCursorScreenPos(ImVec2(xb + 3.f, origin.y));
+    bool lock = rig->phaseLock();
+    static const char *tooltips_lock[2] = { "Phase unlocked\nPlay continues at the next beat (shifting the cycle)",
+                                            "Phase locked\nPlay continues when the cycle comes back to where it stopped" };
+    if (ImGuiToolkit::IconToggle(ICON_VI_UNLOCKED, ICON_VI_LOCKED, &lock, tooltips_lock)) {
+        rig->setPhaseLock(lock);
+        Action::manager().store(std::string("Kinetics: Phase lock ") + (lock ? "on" : "off"));
+    }
+
     // play head of the metronome in the beats grid (short, semi transparent)
     if (beats >= page && beats <= page + span) {
         ImVec4 c = ImGuiToolkit::HighlightColor();
@@ -549,6 +560,16 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                                       ImVec2(x, y + 11.f), col_head);
             }
         }
+        // moment when the motion will stop (pause pending)
+        if (a->pausing() && a->stopTime() != Automaton::RESUME_UNSET) {
+            const double ts = a->stopTime();
+            if (ts >= page && ts <= page + span) {
+                const float x = X(ts);
+                dl->AddLine(ImVec2(x, y + 2.f), ImVec2(x, y + row_h - 2.f), col_head, 2.f);
+                dl->AddTriangleFilled(ImVec2(x - 6.f, y + row_h - 2.f), ImVec2(x + 6.f, y + row_h - 2.f),
+                                      ImVec2(x, y + row_h - 11.f), col_head);
+            }
+        }
     }
 
     // events of selected automaton across all rows
@@ -642,31 +663,42 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         Action::manager().store(a->name() + ": Restart");
     }
     if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip(a->paused() ? "Go to start of cycle"
-                                          : "Restart cycle at the next beat");
+        ImGuiToolkit::ToolTip("Restart\nStart cycle at the next beat");
 
-    // play / pause toggle
+    // play / pause toggle (stopped, or about to stop)
     ImGui::SameLine(0, h_space);
-    if (ImGui::Button(a->paused() ? ICON_FA_PLAY : ICON_FA_PAUSE,
+    const bool stopped = a->paused() || a->pausing();
+    if (ImGui::Button(stopped ? ICON_FA_PLAY : ICON_FA_PAUSE,
                       ImVec2(ImGui::GetFrameHeightWithSpacing(), 0))) {
         rig->lock();
-        a->setPaused( !a->paused() );
+        a->setPaused( !stopped );
         rig->unlock();
-        Action::manager().store(a->name() + (a->paused() ? ": Pause" : ": Play"));
+        Action::manager().store(a->name() + (stopped ? ": Play" : ": Pause"));
     }
-    if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip(a->paused() ? (a->loop() ? "Play\nContinue motion from where it stopped, at the next beat"
-                                                       : "Play\nPlay until the end of the cycle, from the next beat")
-                                          : (a->resuming() ? "Pause\nWaiting for the next beat to continue"
-                                                           : "Pause\nStop motion (still acting on sources)"));
+    if (ImGui::IsItemHovered()) {
+        const std::string when = rig->phaseLock() ? "when the cycle comes back to this point" : "at the next beat";
+        std::string tip;
+        if (a->pausing())
+            tip = "Play\nCancel pause and continue motion";
+        else if (a->paused())
+            tip = a->loop() ? "Play\nContinue motion " + when
+                            : "Play\nPlay until the end of the cycle, starting " + when;
+        else if (a->resuming())
+            tip = "Pause\nCancel play and stay still";
+        else
+            tip = "Pause\nStop motion at the next beat";
+        ImGuiToolkit::ToolTip(tip.c_str());
+    }
 
-    // waiting for the next beat to resume
-    if (a->resuming()) {
+    // waiting for the next beat to resume or to pause
+    if (a->resuming() || a->pausing()) {
         ImGui::SameLine(0, h_space);
         ImGui::AlignTextToFramePadding();
         ImGui::Text(ICON_FA_HOURGLASS_HALF);
         if (ImGui::IsItemHovered())
-            ImGuiToolkit::ToolTip("Waiting for the next beat to continue");
+            ImGuiToolkit::ToolTip(a->pausing() ? "Waiting for the next beat to pause"
+                                  : rig->phaseLock() ? "Waiting for the cycle to come back to this point"
+                                                     : "Waiting for the next beat to continue");
     }
 
     // right aligned: loop mode

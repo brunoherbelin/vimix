@@ -262,7 +262,7 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
 // AutomatonRig
 //
 
-AutomatonRig::AutomatonRig (Session *session) : session_(session), selected_(0), beats_(0.0)
+AutomatonRig::AutomatonRig (Session *session) : session_(session), selected_(0), beats_(0.0), phase_lock_(false)
 {
 }
 
@@ -553,10 +553,20 @@ void AutomatonRig::restart ()
         a->restart(b);
 }
 
+void AutomatonRig::setPhaseLock (bool on)
+{
+    std::lock_guard<std::mutex> lock(access_);
+    phase_lock_ = on;
+    // automatons waiting to resume compute again when, in this mode
+    for (auto a : automatons_)
+        if (a->resuming())
+            a->setResuming(true);
+}
+
 bool AutomatonRig::allPaused () const
 {
     for (auto a : automatons_)
-        if (!a->paused())
+        if (!a->paused() && !a->pausing())
             return false;
     return !automatons_.empty();
 }
@@ -564,7 +574,7 @@ bool AutomatonRig::allPaused () const
 bool AutomatonRig::anyPaused () const
 {
     for (auto a : automatons_)
-        if (a->paused() || a->resuming())
+        if (a->paused() || a->pausing() || a->resuming())
             return true;
     return false;
 }
@@ -631,7 +641,7 @@ void AutomatonRig::update ()
         a->setVisible(edited && Mixer::manager().viewSpaceShown(a->viewSpace()));
         // NB: during linking, only the ViewSpace of the automaton linking is shown
         a->setInteractive(Mixer::manager().viewSpaceOnlyShown(a->viewSpace()));
-        a->animate(beats_, 1.f / std::max(v->scene.root()->scale_.x, 0.01f));
+        a->animate(beats_, 1.f / std::max(v->scene.root()->scale_.x, 0.01f), phase_lock_);
     }
 
     // links act only on sources in the ViewSpace of their automaton
@@ -966,9 +976,9 @@ void AutomatonRig::doubleclic ()
     Automaton *a = grab_.bot;
     {
         std::lock_guard<std::mutex> lock(access_);
-        a->setPaused( !a->paused() );
+        a->setPaused( !a->paused() && !a->pausing() );
     }
-    Action::manager().store(a->name() + (a->paused() ? ": Pause" : ": Play"));
+    Action::manager().store(a->name() + (a->paused() || a->pausing() ? ": Pause" : ": Play"));
 }
 
 void AutomatonRig::cancel ()
@@ -1010,7 +1020,7 @@ View::Cursor AutomatonRig::over (View *view, glm::vec2 screen)
                 ret.info += "Remove key point";
             else {
                 ret.info += a->name();
-                ret.info += a->paused() ? "\n   (double clic to play)" : "\n   (double clic to pause)";
+                ret.info += a->paused() || a->pausing() ? "\n   (double clic to play)" : "\n   (double clic to pause)";
             }
             // else
             //

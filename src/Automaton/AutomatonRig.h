@@ -88,6 +88,9 @@ public:
     bool allPaused () const;
     bool anyPaused () const;
     inline double beats () const { return beats_; }
+    // phase lock: play resumes in phase with the cycle of automatons (see Automaton::setPaused)
+    inline bool phaseLock () const { return phase_lock_; }
+    void setPhaseLock (bool on);
 
     // per frame, called by Session::update
     // update before sources are updated (applies automatons)
@@ -146,6 +149,7 @@ private:
     std::mutex access_;
     uint64_t selected_;
     double beats_;
+    bool phase_lock_;
 
     struct Grab {
         Automaton *bot = nullptr;

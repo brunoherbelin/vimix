@@ -1269,6 +1269,7 @@ XMLElement *SessionVisitor::saveAutomatons(tinyxml2::XMLDocument *doc, Session *
     rig->lock();
 
     automatonsNode->SetAttribute("beats", rig->beats());
+    automatonsNode->SetAttribute("phaselock", rig->phaseLock());
 
     // automatons
     SessionVisitor sv(doc, automatonsNode);
@@ -1305,6 +1306,8 @@ void SessionVisitor::visit (Automaton& a)
         node->SetAttribute("resuming", a.resuming());
         node->SetAttribute("time", a.time());
     }
+    else if (a.pausing())
+        node->SetAttribute("pausing", true);
     node->SetAttribute("period", a.period());
     node->SetAttribute("offset", a.offset());
     node->SetAttribute("shape", a.shape());

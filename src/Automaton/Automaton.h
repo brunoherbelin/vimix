@@ -79,17 +79,25 @@ public:
     bool active () const;
 
     // A paused automaton stays still but keeps acting on sources.
-    // When played again, it waits for the next beat where it can resume its motion
+    // Pause waits for the next beat (pausing), and play waits for the beat where the
+    // motion can resume (resuming): the next beat (shifting the phase of the cycle by
+    // whole beats), or, if the phase is locked, when the cycle comes back to the point
+    // where it stopped (the phase is unchanged). Either can be cancelled while pending.
     inline bool paused () const { return paused_; }
     void setPaused (bool on);
+    // waiting for the next beat to pause
+    inline bool pausing () const { return pausing_; }
+    // beat time when motion will stop (valid while pausing, after first animate)
+    inline double stopTime () const { return stop_at_; }
+    // pause immediately (e.g. when loading)
+    void hold ();
     // waiting for the next beat to resume after pause
     inline bool resuming () const { return resuming_; }
     inline void setResuming (bool on) { resuming_ = on; resume_at_ = RESUME_UNSET; }
     // beat time when motion will resume (valid while resuming, after first animate)
     inline double resumeTime () const { return resume_at_; }
-    // go back to the start of the cycle. If playing, the automaton holds at start
-    // until the next beat and starts its cycle from there; if paused, it stays at
-    // start, and its cycle will begin on a beat when played
+    // start the cycle at the next beat (holding at start until then), and play
+    // (the phase of the cycle changes to start on that beat)
     void restart (double beats);
     // A looping automaton repeats its cycle indefinitely. Otherwise, it plays
     // until the end of its cycle and pauses (waiting to be played again)
@@ -115,7 +123,8 @@ public:
 
     // compute the state of the automaton at given beat time, and update graphics
     // uiscale is the inverse of the zoom of the view, to draw grips at constant size
-    void animate (double beats, float uiscale);
+    // phaselock: play resumes in phase with the cycle (see setPaused)
+    void animate (double beats, float uiscale, bool phaselock);
     // beat time of the current state (frozen while paused)
     inline double time () const { return time_; }
     inline void setTime (double t) { time_ = t; }
@@ -182,6 +191,7 @@ protected:
     uint viewspace_;
     bool interactive_;
     bool paused_;
+    bool pausing_;
     bool resuming_;
     double resume_at_;
     bool loop_;

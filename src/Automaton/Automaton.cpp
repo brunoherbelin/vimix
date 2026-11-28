@@ -79,7 +79,7 @@ bool Automaton::accepts (Type t, View::Mode m)
     return false;
 }
 
-Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), stop_at_(RESUME_UNSET), time_(0.0),
+Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), stop_at_(RESUME_UNSET), time_(0.0),
     period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false),
     progress_(0.0), uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
 {
@@ -148,32 +148,51 @@ void Automaton::setEnabled (bool on)
 
 void Automaton::setPaused (bool on)
 {
+    // (stop time is computed again in animate)
     stop_at_ = RESUME_UNSET;
     if (on) {
         // pausing while waiting to resume: stay still
-        paused_ = true;
-        resuming_ = false;
+        if (resuming_) {
+            paused_ = true;
+            resuming_ = false;
+        }
+        // playing: pause at next beat (see animate)
+        else if (!paused_)
+            pausing_ = true;
     }
-    else if (paused_) {
+    else {
+        // playing while waiting to pause: continue
+        if (pausing_)
+            pausing_ = false;
         // resume at next possible beat (see animate)
-        paused_ = false;
-        setResuming(true);
+        else if (paused_) {
+            paused_ = false;
+            setResuming(true);
+        }
     }
+}
+
+void Automaton::hold ()
+{
+    paused_ = true;
+    pausing_ = false;
+    resuming_ = false;
+    stop_at_ = RESUME_UNSET;
 }
 
 void Automaton::restart (double beats)
 {
     stop_at_ = RESUME_UNSET;
     // beat time where the cycle starts: on the beat
-    double start = paused_ ? std::floor(time_) : std::ceil(beats - 1e-6);
+    const double start = std::ceil(beats - 1e-6);
     // the state is the start of the cycle at that time
     time_ = start;
     offset_ = start - period_ * std::floor(start / period_);
-    if (!paused_) {
-        // hold at start until then (see animate)
-        resuming_ = true;
-        resume_at_ = start;
-    }
+    // hold at start until then, and play (see animate)
+    paused_ = false;
+    pausing_ = false;
+    resuming_ = true;
+    resume_at_ = start;
 }
 
 void Automaton::setLoop (bool on)
@@ -230,7 +249,7 @@ glm::vec2 Automaton::center () const
     return c;
 }
 
-void Automaton::animate (double beats, float uiscale)
+void Automaton::animate (double beats, float uiscale, bool phaselock)
 {
     uiscale_ = uiscale;
     // cancel the transform of the frame by the view
@@ -239,37 +258,53 @@ void Automaton::animate (double beats, float uiscale)
     root_->translation_ = glm::vec3( -frame_->translation_.x * root_->scale_.x,
                                      -frame_->translation_.y * root_->scale_.y, 0.f );
     if (resuming_) {
-        // first beat time from which the motion can continue where it stopped:
-        // the delay is a whole number of beats (resume immediately if on the same beat)
-        if (resume_at_ == RESUME_UNSET)
-            resume_at_ = time_ + std::ceil(beats - time_ - 1e-6);
+        // first beat time from which the motion can continue where it stopped
+        // (resume immediately if on the same beat)
+        if (resume_at_ == RESUME_UNSET) {
+            // phase locked: when the cycle comes back to the point where it stopped
+            if (phaselock)
+                resume_at_ = time_ + period_ * std::ceil((beats - time_) / period_ - 1e-6);
+            // otherwise the delay is a whole number of beats
+            else
+                resume_at_ = time_ + std::ceil(beats - time_ - 1e-6);
+        }
         if (beats >= resume_at_) {
             // shift the phase by the delay (modulo period to keep it small)
-            double o = offset_ + (resume_at_ - time_);
-            o -= period_ * std::floor(o / period_);
-            // keep a negative offset for display if it was
-            if (offset_ < 0.0 && o > 0.0)
-                o -= period_;
-            offset_ = o;
+            // NB: no shift if phase locked (delay is a whole number of cycles)
+            if (!phaselock) {
+                double o = offset_ + (resume_at_ - time_);
+                o -= period_ * std::floor(o / period_);
+                // keep a negative offset for display if it was
+                if (offset_ < 0.0 && o > 0.0)
+                    o -= period_;
+                offset_ = o;
+            }
             resuming_ = false;
             resume_at_ = RESUME_UNSET;
         }
     }
     if (!paused_ && !resuming_) {
-        // not looping: play until the end of the current cycle, then pause
-        if (!loop_) {
+        // pause pending or not looping: play until stop time, then pause
+        if (!loop_ || pausing_) {
             if (stop_at_ == RESUME_UNSET) {
-                // end of the current cycle (a full cycle if at its very end)
+                stop_at_ = HUGE_VAL;
+                // not looping: end of the current cycle (a full cycle if at its very end)
                 // NB: from beats and not time_, which is the time of pause when
                 // just resumed (and the offset was shifted to resume)
-                const double p = AutomatonMath::progress(beats, period_, offset_);
-                stop_at_ = beats + (1.0 - p) * period_;
-                if (stop_at_ - beats < 1e-3 * period_)
-                    stop_at_ += period_;
+                if (!loop_) {
+                    const double p = AutomatonMath::progress(beats, period_, offset_);
+                    stop_at_ = beats + (1.0 - p) * period_;
+                    if (stop_at_ - beats < 1e-3 * period_)
+                        stop_at_ += period_;
+                }
+                // pausing: next beat (immediately if on the beat)
+                if (pausing_)
+                    stop_at_ = std::min(stop_at_, std::ceil(beats - 1e-6));
             }
             if (beats >= stop_at_) {
                 beats = stop_at_;
                 paused_ = true;
+                pausing_ = false;
                 stop_at_ = RESUME_UNSET;
             }
         }
