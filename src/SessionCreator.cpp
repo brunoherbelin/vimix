@@ -676,7 +676,7 @@ void SessionLoader::loadAutomatons(tinyxml2::XMLElement *automatonsNode)
                 if (e) tinyxml2::XMLElementToGLM(e->FirstChildElement("vec2"), link.point);
                 e = l->FirstChildElement("anchor");
                 if (e) tinyxml2::XMLElementToGLM(e->FirstChildElement("vec2"), link.anchor);
-                pa->links().push_back(link);
+                pa->addLink(link);
             }
         }
 

@@ -207,7 +207,7 @@ void Frame::accept(Visitor& v)
     v.visit(*this);
 }
 
-Handles::Handles(Type type) : Node(), type_(type)
+Mesh *Handles::icon(Type type)
 {
     static Mesh *handle_rotation = new Mesh("mesh/border_handles_rotation.ply");
     static Mesh *handle_corner   = new Mesh("mesh/border_handles_overlay.ply");
@@ -218,52 +218,54 @@ Handles::Handles(Type type) : Node(), type_(type)
     static Mesh *handle_lock     = new Mesh("mesh/border_handles_lock.ply");
     static Mesh *handle_unlock   = new Mesh("mesh/border_handles_lock_open.ply");
     static Mesh *handle_eyeslash = new Mesh("mesh/icon_eye_slash.ply");
-    static Mesh *handle_shadow   = new Mesh("mesh/border_handles_shadow.ply", "images/soft_shadow.dds");
     static Mesh *handle_node     = new Mesh("mesh/border_handles_sharp.ply");
     static Mesh *handle_crop_h   = new Mesh("mesh/border_handles_arrows.ply");
     static Mesh *handle_rounding = new Mesh("mesh/border_handles_roundcorner.ply");
 
+    if ( type == Handles::ROTATE )
+        return handle_rotation;
+    if ( type == Handles::SCALE )
+        return handle_scale;
+    if ( type == Handles::MENU )
+        return handle_menu;
+    if ( type == Handles::EDIT_CROP )
+        return handle_crop;
+    if ( type == Handles::EDIT_SHAPE )
+        return handle_shape;
+    if ( type == Handles::LOCKED )
+        return handle_lock;
+    if ( type == Handles::UNLOCKED )
+        return handle_unlock;
+    if ( type == Handles::EYESLASHED )
+        return handle_eyeslash;
+    if ( type >= Handles::NODE_LOWER_LEFT  && type <= Handles::NODE_UPPER_RIGHT )
+        return handle_node;
+    if ( type == Handles::CROP_H || type == Handles::CROP_V )
+        return handle_crop_h;
+    if ( type == Handles::ROUNDING )
+        return handle_rounding;
+    return handle_corner;
+}
+
+Mesh *Handles::shadow(Type type)
+{
+    static Mesh *handle_shadow = new Mesh("mesh/border_handles_shadow.ply", "images/soft_shadow.dds");
+
+    // handles drawn as an icon next to a corner have a shadow
+    if ( type == Handles::ROTATE || type == Handles::SCALE || type == Handles::MENU
+         || type == Handles::EDIT_CROP || type == Handles::EDIT_SHAPE
+         || type == Handles::LOCKED || type == Handles::UNLOCKED
+         || type == Handles::EYESLASHED || type == Handles::ROUNDING )
+        return handle_shadow;
+    return nullptr;
+}
+
+Handles::Handles(Type type) : Node(), type_(type)
+{
     color   = glm::vec4( 1.f, 1.f, 1.f, 1.f);
     corner_ = glm::vec2(0.f, 0.f);
-    shadow_ = handle_shadow;
-
-    if ( type_ == Handles::ROTATE ) {
-        handle_ = handle_rotation;
-    }
-    else if ( type_ == Handles::SCALE ) {
-        handle_ = handle_scale;
-    }
-    else if ( type_ == Handles::MENU ) {
-        handle_ = handle_menu;
-    }
-    else if ( type_ == Handles::EDIT_CROP ) {
-        handle_ = handle_crop;
-    }
-    else if ( type_ == Handles::EDIT_SHAPE ) {
-        handle_ = handle_shape;
-    }
-    else if ( type_ == Handles::LOCKED ) {
-        handle_ = handle_lock;
-    }
-    else if ( type_ == Handles::UNLOCKED ) {
-        handle_ = handle_unlock;
-    }
-    else if ( type_ == Handles::EYESLASHED ) {
-        handle_ = handle_eyeslash;
-    }
-    else if ( type_ >= Handles::NODE_LOWER_LEFT  && type_ <= Handles::NODE_UPPER_RIGHT ) {
-        handle_ = handle_node;
-    }
-    else if ( type_ == Handles::CROP_H || type_ == Handles::CROP_V ) {
-        handle_ = handle_crop_h;
-    }
-    else if ( type_ == Handles::ROUNDING ) {
-        handle_ = handle_rounding;
-    }
-    else {
-        handle_ = handle_corner;
-    }
-
+    shadow_ = shadow(type_);
+    handle_ = icon(type_);
 }
 
 Handles::~Handles()
@@ -652,6 +654,15 @@ void Symbol::accept(Visitor& v)
 {
     Node::accept(v);
     v.visit(*this);
+}
+
+HandleSymbol::HandleSymbol(Handles::Type t, glm::vec3 pos) : Symbol(Symbol::EMPTY, pos)
+{
+    symbol_ = Handles::icon(t);
+    shadow_ = Handles::shadow(t);
+    // the arrows of vertical crop are the horizontal ones, rotated
+    if (t == Handles::CROP_V)
+        rotation_.z = M_PI_2;
 }
 
 Mesh *Disk::disk_ = nullptr;

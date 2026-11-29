@@ -58,6 +58,11 @@ public:
     Handles(Type type);
     ~Handles();
 
+    // mesh of the icon of the handle type
+    static Mesh *icon (Type type);
+    // shadow of the handle type if drawn as an icon, nullptr otherwise
+    static Mesh *shadow (Type type);
+
     void update (float dt) override;
     void draw (glm::mat4 modelview, glm::mat4 projection) override;
     void accept (Visitor& v) override;
@@ -138,6 +143,16 @@ protected:
     Mesh *symbol_;
     Mesh *shadow_;
     Type type_;
+};
+
+/**
+ * @brief The HandleSymbol is a Symbol showing the icon of a type of Handles
+ * (e.g. to show which handle of a source is involved, away from the source)
+ */
+class HandleSymbol : public Symbol
+{
+public:
+    HandleSymbol(Handles::Type t, glm::vec3 pos = glm::vec3(0.f));
 };
 
 class Disk : public Node

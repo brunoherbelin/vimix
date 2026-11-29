@@ -89,16 +89,32 @@ void PathAutomaton::setPath (const std::vector<glm::vec2> &path, bool loop)
     path_node_->translation_.z = 0.02f;
 }
 
+void PathAutomaton::addLink (const AutomatonLink &link)
+{
+    for (auto &l : links_)
+        if (l.sameElement(link))
+            return;
+    links_.push_back(link);
+    createLinkNodes();
+}
+
+void PathAutomaton::removeLink (const AutomatonLink &link)
+{
+    links_.remove_if([&link](const AutomatonLink &l) { return l.sameElement(link); });
+    createLinkNodes();
+}
+
 bool PathAutomaton::toggleLink (const AutomatonLink &link)
 {
     auto it = std::find_if(links_.begin(), links_.end(),
                            [&link](const AutomatonLink &l) { return l.sameElement(link); });
-    if (it != links_.end()) {
+    const bool add = it == links_.end();
+    if (add)
+        links_.push_back(link);
+    else
         links_.erase(it);
-        return false;
-    }
-    links_.push_back(link);
-    return true;
+    createLinkNodes();
+    return add;
 }
 
 std::set<uint64_t> PathAutomaton::linkedSources () const
@@ -109,42 +125,45 @@ std::set<uint64_t> PathAutomaton::linkedSources () const
     return ids;
 }
 
-void PathAutomaton::removeLinks (uint64_t source)
+void PathAutomaton::createLinkNodes ()
 {
-    links_.remove_if([source](const AutomatonLink &l) { return l.source == source; });
+    for (auto n : link_lines_) {
+        links_node_->detach(n);
+        delete n;
+    }
+    for (auto n : link_points_) {
+        links_node_->detach(n);
+        delete n;
+    }
+    link_lines_.clear();
+    link_points_.clear();
+
+    for (auto &l : links_) {
+        // line from the mover to the element of the source linked
+        link_lines_.push_back( replaceLine(links_node_, nullptr, { mover_, mover_ + glm::vec2(0.1f, 0.f) },
+                                           AUTOMATON_LINE_WIDTH_LINK, AUTOMATON_ALPHA_LINK) );
+        // symbol on the element: a point on the source itself, the icon of the handle otherwise
+        if (l.handle < 0)
+            link_points_.push_back( new Symbol(Symbol::CIRCLE_POINT) );
+        else
+            link_points_.push_back( new HandleSymbol( (Handles::Type) l.handle ) );
+        links_node_->attach(link_points_.back());
+    }
+
+    updateLinks();
 }
 
 void PathAutomaton::updateLinks ()
 {
-    // as many lines as links
-    while (link_lines_.size() < links_.size())
-        link_lines_.push_back( replaceLine(links_node_, nullptr, { mover_, mover_ + glm::vec2(0.1f, 0.f) },
-                                           AUTOMATON_LINE_WIDTH_LINK, AUTOMATON_ALPHA_LINK) );
-    while (link_lines_.size() > links_.size()) {
-        links_node_->detach(link_lines_.back());
-        delete link_lines_.back();
-        link_lines_.pop_back();
-    }
-    // as many points at the end of lines
-    while (link_points_.size() < links_.size()) {
-        link_points_.push_back( new Symbol(Symbol::CIRCLE_POINT) );
-        links_node_->attach(link_points_.back());
-    }
-    while (link_points_.size() > links_.size()) {
-        links_node_->detach(link_points_.back());
-        delete link_points_.back();
-        link_points_.pop_back();
-    }
-
-    const float s = AUTOMATON_LINK_POINT_SIZE / AUTOMATON_MESH_POINT_SIZE * uiscale_;
     size_t i = 0;
     for (auto l = links_.begin(); l != links_.end(); ++l, ++i) {
         // links not acting are not drawn
         link_lines_[i]->visible_ = l->active;
-        link_points_[i]->visible_ = l->active;
         setLine(link_lines_[i], { mover_, l->target });
         link_lines_[i]->shader()->color = color(AUTOMATON_ALPHA_LINK);
-        // point on the element of the source linked
+        // handle icons have the size of the handles on sources
+        const float s = (l->handle < 0 ? AUTOMATON_LINK_POINT_SIZE / AUTOMATON_MESH_POINT_SIZE : 1.f) * uiscale_;
+        link_points_[i]->visible_ = l->active;
         link_points_[i]->translation_ = glm::vec3(l->target, 0.01f);
         link_points_[i]->scale_ = glm::vec3(s, s, 1.f);
         link_points_[i]->color = color(AUTOMATON_ALPHA_LINK_POINT);

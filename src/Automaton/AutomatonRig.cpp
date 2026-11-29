@@ -186,6 +186,20 @@ static const std::vector<int> linkable_handles = {
     Handles::CROP_H, Handles::CROP_V, Handles::ROUNDING
 };
 
+// point of the source grabbed by the link, in source coordinates
+// The rotation and scaling handles are grabbed on their corner of the source (top-right and
+// bottom-right), not where their icon was clicked: an icon is at a fixed distance on screen
+// (depending on zoom) and does not scale with the source, whereas the rotation and the
+// scaling keep the corner exactly under the grab point.
+static glm::vec2 grabPoint (const AutomatonLink &l)
+{
+    if (l.handle == Handles::ROTATE)
+        return glm::vec2(1.f, 1.f);
+    if (l.handle == Handles::SCALE)
+        return glm::vec2(1.f, -1.f);
+    return l.point;
+}
+
 // apply the displacement 'offset' of the handle of the link, with the base pose as starting status
 // returns position of the handle in scene
 static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const AutomatonLink &l, glm::vec2 offset,
@@ -209,7 +223,7 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
     const glm::mat4 corner_to_scene_transform = glm::inverse(scene_to_corner_transform);
 
     // virtual mouse grab from the point clicked when linked, moved by offset
-    const glm::vec3 scene_from = glm::vec3( source_to_scene_transform * glm::vec4(l.point, 0.f, 1.f) );
+    const glm::vec3 scene_from = glm::vec3( source_to_scene_transform * glm::vec4(grabPoint(l), 0.f, 1.f) );
     const glm::vec3 scene_to = scene_from + glm::vec3(offset, 0.f);
 
     HandleDummies &d = dummies();
@@ -405,7 +419,7 @@ void AutomatonRig::unlink (PathAutomaton *a, const AutomatonLink &link)
             if (l.sameElement(link))
                 bake(a, l);
     }
-    a->links().remove_if([&link](const AutomatonLink &l) { return l.sameElement(link); });
+    a->removeLink(link);
 }
 
 void AutomatonRig::setEnabled (Automaton *a, bool on)
@@ -467,7 +481,7 @@ void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles)
                 if (l.handle < 0)
                     l.target = position;
                 else if (handles)
-                    l.target = glm::vec2( source_to_scene * glm::vec4(l.point, 0.f, 1.f) );
+                    l.target = glm::vec2( source_to_scene * glm::vec4(grabPoint(l), 0.f, 1.f) );
             }
         }
     }
@@ -518,19 +532,20 @@ void AutomatonRig::followViewSpaces ()
         }
 
         // some linked sources moved away: unlink them (they stay where they are)
-        for (auto l = pa->links().begin(); l != pa->links().end(); ) {
-            auto s = session_->find(l->source);
+        std::vector<AutomatonLink> moved;
+        for (auto &l : pa->links()) {
+            auto s = session_->find(l.source);
             if (s != session_->end() && (*s)->viewSpace() != pa->viewSpace()) {
-                if (pa->active() && l->active)
-                    bake(pa, *l);
+                if (pa->active() && l.active)
+                    bake(pa, l);
                 Log::Notify("%s unlinked from %s %s: source moved to workspace %d.",
-                             pa->name().c_str(), (*s)->name().c_str(), linkLabel(*l).c_str(),
+                             pa->name().c_str(), (*s)->name().c_str(), linkLabel(l).c_str(),
                              (*s)->viewSpace() + 1);
-                l = pa->links().erase(l);
+                moved.push_back(l);
             }
-            else
-                ++l;
         }
+        for (auto &l : moved)
+            pa->removeLink(l);
     }
 }
 

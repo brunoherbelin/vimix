@@ -46,13 +46,33 @@ public:
     // position of the moving part
     inline glm::vec2 mover () const { return mover_; }
 
+    /**
+     * @brief The Links give access to the links of a PathAutomaton: the links can be changed,
+     * but not the list (links are added and removed by the PathAutomaton, which draws them)
+     */
+    class Links
+    {
+    public:
+        explicit Links (std::list<AutomatonLink> &l) : list_(l) {}
+        inline std::list<AutomatonLink>::iterator begin () const { return list_.begin(); }
+        inline std::list<AutomatonLink>::iterator end () const { return list_.end(); }
+        inline size_t size () const { return list_.size(); }
+        inline bool empty () const { return list_.empty(); }
+    private:
+        std::list<AutomatonLink> &list_;
+    };
+
     // links to sources
-    inline std::list<AutomatonLink> &links () { return links_; }
-    // add the link, or remove it if the same element is already linked; returns true if added
+    inline Links links () { return Links(links_); }
+    inline const std::list<AutomatonLink> &links () const { return links_; }
     // ids of the sources linked (a source can be linked by several elements)
     std::set<uint64_t> linkedSources () const;
+    // add the link (the same element can be linked only once)
+    void addLink (const AutomatonLink &link);
+    // remove the link of the same element
+    void removeLink (const AutomatonLink &link);
+    // add the link, or remove it if the same element is already linked; returns true if added
     bool toggleLink (const AutomatonLink &link);
-    void removeLinks (uint64_t source);
     // update drawing of links (after targets were updated)
     void updateLinks ();
     // draw a line from mover to given point while user is creating a link
@@ -68,6 +88,8 @@ protected:
     void setMover (glm::vec2 p);
     // update the line of the path
     void setPath (const std::vector<glm::vec2> &path, bool loop = false);
+    // create the drawing of links (when links are added or removed)
+    void createLinkNodes ();
 
     glm::vec2 mover_;
     std::list<AutomatonLink> links_;
