@@ -79,6 +79,9 @@ SourceCallback *SourceCallback::create(CallbackType type)
     case SourceCallback::CALLBACK_REPLAY:
         loadedcallback = new RePlay;
         break;
+    case SourceCallback::CALLBACK_DISABLE:
+        loadedcallback = new Disable;
+        break;
     case SourceCallback::CALLBACK_RESETGEO:
         loadedcallback = new ResetGeometry;
         break;
@@ -532,6 +535,29 @@ SourceCallback *Play::reverse(Source *s) const
 }
 
 void Play::accept(Visitor& v)
+{
+    SourceCallback::accept(v);
+    v.visit(*this);
+}
+
+Disable::Disable(bool on, bool revert) : SourceCallback(revert), disable_(on)
+{
+}
+
+void Disable::update(Source *s, float dt)
+{
+    SourceCallback::update(s, dt);
+
+    // only kinetics can be enabled or disabled
+    status_ = FINISHED;
+}
+
+SourceCallback *Disable::clone() const
+{
+    return new Disable(disable_, bidirectional_);
+}
+
+void Disable::accept(Visitor& v)
 {
     SourceCallback::accept(v);
     v.visit(*this);

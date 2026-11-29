@@ -442,14 +442,11 @@ void Navigator::Render()
                 {
                     applyButtonSelection(index);
                     if (selected_button[index]) {
-                        if ( Mixer::manager().viewSpaceShown(s->viewSpace()) )
-                            Mixer::manager().setCurrentIndex(index);
-                        // a source of a hidden ViewSpace cannot be current:
-                        // only show its pannel
-                        else {
-                            Mixer::manager().unsetCurrentSource();
-                            Mixer::selection().clear();
-                        }
+                        // a source of a hidden ViewSpace (hence not all ViewSpaces are shown):
+                        // switch to show only its ViewSpace
+                        if ( !Mixer::manager().viewSpaceShown(s->viewSpace()) )
+                            Mixer::manager().showViewSpace(s->viewSpace(), true, true);
+                        Mixer::manager().setCurrentIndex(index);
                     }
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {

@@ -79,6 +79,7 @@ public:
     virtual void visit (class Resize&) {}
     virtual void visit (class Turn&) {}
     virtual void visit (class Play&) {}
+    virtual void visit (class Disable&) {}
     virtual void visit (class PlayFastForward&) {}
     virtual void visit (class Seek&) {}
     virtual void visit (class Flag&) {}

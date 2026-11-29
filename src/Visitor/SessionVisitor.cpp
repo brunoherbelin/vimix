@@ -1084,6 +1084,12 @@ void SessionVisitor::visit (Play &c)
     xmlCurrent_->SetAttribute("bidirectional", c.bidirectional());
 }
 
+void SessionVisitor::visit (Disable &c)
+{
+    xmlCurrent_->SetAttribute("disable", c.value());
+    xmlCurrent_->SetAttribute("bidirectional", c.bidirectional());
+}
+
 void SessionVisitor::visit (PlayFastForward &c)
 {
     xmlCurrent_->SetAttribute("step", c.value());

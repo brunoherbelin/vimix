@@ -155,6 +155,9 @@ public:
     // add callback to each update
     void call(SourceCallback *callback, bool override = false);
     void finish(SourceCallback *callback);
+    // apply callbacks, once per frame: called by update(), unless called before
+    // (the session applies callbacks before automatons act on sources)
+    void updateCallbacks(float dt);
 
     // numerical attributes beyond SourceCore (e.g. filter parameters)
     typedef std::map<std::string, float> Parameters;
@@ -384,7 +387,7 @@ protected:
     // callbacks
     std::list<SourceCallback *> update_callbacks_;
     std::mutex access_callbacks_;
-    void updateCallbacks(float dt);
+    bool callbacks_updated_;
 
     // clones
     CloneList clones_;

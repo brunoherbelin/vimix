@@ -94,7 +94,7 @@ bool InputMappingWindow::Visible() const
 ///
 /// Name of each type of callback displayed in the user interface
 ///
-static const char* callback_names[25] = { "Select",
+static const char* callback_names[31] = { "Select",
                                    ICON_FA_BULLSEYE "  Alpha",
                                    ICON_FA_BULLSEYE "  Loom",
                                    ICON_FA_OBJECT_UNGROUP "  Geometry",
@@ -118,7 +118,13 @@ static const char* callback_names[25] = { "Select",
                                    ICON_FA_PALETTE "  Saturation",
                                    ICON_FA_PALETTE "  Hue",
                                    ICON_FA_PALETTE "  Threshold",
-                                   ICON_FA_PALETTE "  Invert"
+                                   ICON_FA_PALETTE "  Invert",
+                                   "  None",
+                                   "  None",
+                                   "  None",
+                                   "  None",
+                                   "  None",
+                                   ICON_FA_BAN "  Disable"
 };
 
 static const char *callbackName(uint type)
@@ -195,14 +201,16 @@ struct TargetKind
 
 uint InputMappingWindow::ComboSelectCallback(uint current, bool imageprocessing, bool ismediaplayer, bool kinetic)
 {
-    // a kinetic can only play, pause or restart
+    // a kinetic can only play, pause, restart, or be disabled
     if (kinetic) {
-        if (current != 0 && current != SourceCallback::CALLBACK_PLAY && current != SourceCallback::CALLBACK_REPLAY)
+        if (current != 0 && current != SourceCallback::CALLBACK_PLAY && current != SourceCallback::CALLBACK_REPLAY
+            && current != SourceCallback::CALLBACK_DISABLE)
             return SourceCallback::CALLBACK_INVALID;
 
         uint selected = 0;
         if (ImGui::BeginCombo("##ComboSelectCallback", callbackName(current)) ) {
-            for (uint i : { SourceCallback::CALLBACK_PLAY, SourceCallback::CALLBACK_REPLAY }) {
+            for (uint i : { SourceCallback::CALLBACK_PLAY, SourceCallback::CALLBACK_REPLAY,
+                            SourceCallback::CALLBACK_DISABLE }) {
                 if ( ImGui::Selectable( callback_names[i]) )
                     selected = i;
             }
@@ -214,8 +222,8 @@ uint InputMappingWindow::ComboSelectCallback(uint current, bool imageprocessing,
     if (!ismediaplayer && current > SourceCallback::CALLBACK_PLAY && current <= SourceCallback::CALLBACK_FLAG)
         return SourceCallback::CALLBACK_INVALID;
 
-    // (restart is only for kinetics)
-    if (current == SourceCallback::CALLBACK_REPLAY)
+    // (restart and disable are only for kinetics)
+    if (current == SourceCallback::CALLBACK_REPLAY || current == SourceCallback::CALLBACK_DISABLE)
         return SourceCallback::CALLBACK_INVALID;
 
     if (!imageprocessing && current >= SourceCallback::CALLBACK_GAMMA)
@@ -279,9 +287,7 @@ void testButton(SourceCallback *callback, const Target &target,
 
         // case of a kinetic target: act on it directly
         if (Automaton *a = targetKinetic(target, se)) {
-            se->automatons()->lock();
-            kinetic_reverse = InputCallbacks::kineticCall(a, callback, Metronome::manager().beats());
-            se->automatons()->unlock();
+            kinetic_reverse = InputCallbacks::kineticCall(se->automatons(), a, callback, Metronome::manager().beats());
             kinetic_session = se;
             kinetic_id = a->id();
         }
@@ -305,11 +311,8 @@ void testButton(SourceCallback *callback, const Target &target,
     if (ImGui::IsItemDeactivated()) {
         // revert the kinetic (if it still exists)
         if (kinetic_reverse != InputCallbacks::KINETIC_NONE) {
-            if (Automaton *a = targetKinetic(target::Kinetic{kinetic_id}, kinetic_session)) {
-                kinetic_session->automatons()->lock();
-                InputCallbacks::kineticRevert(a, kinetic_reverse);
-                kinetic_session->automatons()->unlock();
-            }
+            if (Automaton *a = targetKinetic(target::Kinetic{kinetic_id}, kinetic_session))
+                InputCallbacks::kineticRevert(kinetic_session->automatons(), a, kinetic_reverse);
             kinetic_reverse = InputCallbacks::KINETIC_NONE;
         }
         // revert all callbacks
@@ -514,6 +517,24 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
     }
         break;
 
+    case SourceCallback::CALLBACK_DISABLE:
+    {
+        Disable *edited = static_cast<Disable*>(callback);
+
+        bool bd = edited->bidirectional();
+        if ( ImGuiToolkit::IconToggle(ICON_VI_KEY_PRESS, ICON_VI_KEY_DOWN, &bd, press_tooltip ) )
+            edited->setBidirectional(bd);
+        ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
+
+        int val = edited->value() ? 1 : 0;
+        ImGui::SetNextItemWidth(right_align);
+        if (ImGui::SliderInt("##CALLBACK_DISABLE", &val, 0, 1, "Enable | Disable"))
+            edited->setValue(val>0);
+        ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
+        testButton(edited, target, "Disable or enable the kinetic.", ICON_VI_BANNED);
+    }
+        break;
+
     case SourceCallback::CALLBACK_REPLAY:
     {
         ImGuiToolkit::Indication(press_tooltip[0], ICON_VI_KEY_PRESS);
@@ -525,7 +546,7 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
             tip = a->loop() ? "Restart the cycle of the kinetic at the next beat."
                             : a->sync() ? "Play the single cycle of the kinetic\nfrom the start, at the next beat."
                                         : "Play the single cycle of the kinetic\nfrom the start, now.";
-        testButton(callback, target, tip, ICON_VI_PLAY);
+        testButton(callback, target, tip, ICON_VI_RESTART);
     }
         break;
 
@@ -862,6 +883,9 @@ std::string callbackValueString(SourceCallback *callback)
         case SourceCallback::CALLBACK_PLAY:
             return static_cast<Play*>(callback)->value() ? "Play" : "Pause";
 
+        case SourceCallback::CALLBACK_DISABLE:
+            return static_cast<Disable*>(callback)->value() ? "Disable" : "Enable";
+
         // integer value, in milliseconds
         case SourceCallback::CALLBACK_PLAYFFWD:
             return std::to_string( static_cast<PlayFastForward*>(callback)->value() ) + " ms";
@@ -952,6 +976,7 @@ std::list< std::pair<int, int> > callbackIcons(SourceCallback *callback)
 
         // key press or key down, applied immediately
         case SourceCallback::CALLBACK_PLAY:
+        case SourceCallback::CALLBACK_DISABLE:
         case SourceCallback::CALLBACK_SEEK:
         case SourceCallback::CALLBACK_INVERT:
             icons.push_back( bidirectional_icon );

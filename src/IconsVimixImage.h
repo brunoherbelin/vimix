@@ -144,6 +144,7 @@
 #define ICON_VI_PLAY_FORWARD           8, 0
 #define ICON_VI_PLAY_BACKWARD          9, 0
 #define ICON_VI_PLAY                   12, 7
+#define ICON_VI_RESTART                17, 7
 #define ICON_VI_SPEED_RESET            19, 15
 #define ICON_VI_SPEED_ACCELERATE       14, 16
 #define ICON_VI_SPEED_SLOWDOWN         15, 16
@@ -380,7 +381,6 @@
 // #define ICON_VI_UNDEFINED_58   9,  7
 // #define ICON_VI_UNDEFINED_59  11,  7
 // #define ICON_VI_UNDEFINED_60  14,  7
-// #define ICON_VI_UNDEFINED_62  17,  7
 //
 // #define ICON_VI_UNDEFINED_63   1,  8
 // #define ICON_VI_UNDEFINED_64   3,  8

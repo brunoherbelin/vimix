@@ -100,6 +100,7 @@ public:
     void visit (Resize&) override;
     void visit (Turn&) override;
     void visit (Play&) override;
+    void visit (Disable&) override;
     void visit (PlayFastForward&) override;
     void visit (Seek&) override;
     void visit (Flag&) override;

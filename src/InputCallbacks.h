@@ -12,6 +12,7 @@
 class Session;
 class SourceCallback;
 class Automaton;
+class AutomatonRig;
 
 // resolve a Target in a session (see SourceList.h)
 // sources of the target: the current source (front session of the Mixer only),
@@ -121,15 +122,17 @@ public:
     // remove all actions targetting a kinetic
     void removeKinetic( uint64_t id );
 
-    // Actions on a kinetic: only CALLBACK_PLAY and CALLBACK_REPLAY apply.
+    // Actions on a kinetic: only CALLBACK_PLAY, CALLBACK_REPLAY and CALLBACK_DISABLE apply.
     // A kinetic is not a source: the action is executed immediately (the kinetic
     // itself waits for the beat to play or pause).
-    enum { KINETIC_NONE = -1, KINETIC_PLAYING = 0, KINETIC_PAUSED = 1 };
+    enum { KINETIC_NONE = -1, KINETIC_PLAYING = 0, KINETIC_PAUSED = 1,
+           KINETIC_ENABLED = 2, KINETIC_DISABLED = 3 };
     static bool kineticAccepts( const SourceCallback *callback );
-    // apply the callback to the kinetic, returns the state to revert (if bidirectional)
-    static int  kineticCall( Automaton *a, const SourceCallback *callback, double beats );
+    // apply the callback to the kinetic of the rig, returns the state to revert (if bidirectional)
+    // (NB: locks the rig)
+    static int  kineticCall( AutomatonRig *rig, Automaton *a, const SourceCallback *callback, double beats );
     // revert the state of the kinetic (as returned by kineticCall)
-    static void kineticRevert( Automaton *a, int reverse );
+    static void kineticRevert( AutomatonRig *rig, Automaton *a, int reverse );
 
     // get a copy of all assignments (with cloned callback models)
     Map copyMap() const;

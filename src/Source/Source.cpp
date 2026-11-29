@@ -162,7 +162,8 @@ SourceCore& SourceCore::operator= (SourceCore const& other)
 
 Source::Source(uint64_t id) : SourceCore(), id_(id), ready_(false), symbol_(nullptr),
     active_(true), locked_(false), need_update_(SourceUpdate_None), dt_(16.f), 
-    viewspace_(-1), viewspace_shown_(true), replay_on_disable_(false)
+    viewspace_(-1), viewspace_shown_(true), replay_on_disable_(false),
+    callbacks_updated_(false)
 {
     // create unique id
     if (id_ == 0)
@@ -882,6 +883,11 @@ void Source::finish(SourceCallback *callback)
 
 void Source::updateCallbacks(float dt)
 {
+    // callbacks act once the source is initialized (see update)
+    if (!renderbuffer_ || !mixingsurface_ || !maskbuffer_)
+        return;
+    callbacks_updated_ = true;
+
     // lock access to callbacks list
     access_callbacks_.lock();
 
@@ -935,8 +941,10 @@ void Source::update(float dt)
     // if update is possible
     if (renderbuffer_ && mixingsurface_ && maskbuffer_)
     {
-        // call active callbacks
-        updateCallbacks(dt);
+        // call active callbacks (if not already called in this frame)
+        if (!callbacks_updated_)
+            updateCallbacks(dt);
+        callbacks_updated_ = false;
 
         // update nodes if needed
         if (need_update_ & SourceUpdate_Render)

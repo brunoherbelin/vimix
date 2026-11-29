@@ -1974,6 +1974,17 @@ void SessionLoader::visit (Play &c)
     c.setBidirectional(b);
 }
 
+void SessionLoader::visit (Disable &c)
+{
+    bool d = true;
+    xmlCurrent_->QueryBoolAttribute("disable", &d);
+    c.setValue(d);
+
+    bool b = false;
+    xmlCurrent_->QueryBoolAttribute("bidirectional", &b);
+    c.setBidirectional(b);
+}
+
 void SessionLoader::visit (PlayFastForward &c)
 {
     float d = 0.f;

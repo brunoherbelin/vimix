@@ -1336,15 +1336,27 @@ bool Control::receiveKineticAttribute(Automaton *target, const std::string &attr
     else if ( attribute.compare(OSC_SOURCE_REPLAY) == 0) {
         action = new RePlay;
     }
+    /// e.g. '/vimix/FreePath1/enable' or '/vimix/FreePath1/enable f 1' or '/vimix/FreePath1/enable f 0'
+    else if ( attribute.compare(OSC_OUTPUT_ENABLE) == 0) {
+        float on = 1.f;
+        if ( !arguments.Eos())
+            arguments >> on >> osc::EndMessage;
+        action = new Disable(on < 0.5f);
+    }
+    /// e.g. '/vimix/FreePath1/disable' or '/vimix/FreePath1/disable f 1' or '/vimix/FreePath1/disable f 0'
+    else if ( attribute.compare(OSC_OUTPUT_DISABLE) == 0) {
+        float on = 1.f;
+        if ( !arguments.Eos())
+            arguments >> on >> osc::EndMessage;
+        action = new Disable(on > 0.5f);
+    }
 
     if (action == nullptr)
         return false;
 
     // same behavior as input mapping (e.g. play of a single cycle plays it again)
-    AutomatonRig *rig = Mixer::manager().liveSession()->automatons();
-    rig->lock();
-    InputCallbacks::kineticCall(target, action, Metronome::manager().beats());
-    rig->unlock();
+    InputCallbacks::kineticCall(Mixer::manager().liveSession()->automatons(), target, action,
+                                Metronome::manager().beats());
     delete action;
 
     return true;

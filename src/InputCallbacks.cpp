@@ -29,6 +29,7 @@
 #include "Mixer.h"
 #include "Automaton/Automaton.h"
 #include "Automaton/AutomatonRig.h"
+#include "Automaton/AutomatonRig.h"
 
 #include "InputCallbacks.h"
 
@@ -452,15 +453,25 @@ void InputCallbacks::removeKinetic( uint64_t id )
 bool InputCallbacks::kineticAccepts( const SourceCallback *callback )
 {
     return callback != nullptr && ( callback->type() == SourceCallback::CALLBACK_PLAY ||
-                                    callback->type() == SourceCallback::CALLBACK_REPLAY );
+                                    callback->type() == SourceCallback::CALLBACK_REPLAY ||
+                                    callback->type() == SourceCallback::CALLBACK_DISABLE );
 }
 
-int InputCallbacks::kineticCall( Automaton *a, const SourceCallback *callback, double beats )
+int InputCallbacks::kineticCall( AutomatonRig *rig, Automaton *a, const SourceCallback *callback, double beats )
 {
     int reverse = KINETIC_NONE;
-    if ( a == nullptr || callback == nullptr )
+    if ( rig == nullptr || a == nullptr || callback == nullptr )
         return reverse;
 
+    // disable or enable (NB: the rig locks itself)
+    if ( const Disable *d = dynamic_cast<const Disable *>(callback) ) {
+        if ( d->bidirectional() )
+            reverse = a->enabled() ? KINETIC_ENABLED : KINETIC_DISABLED;
+        rig->setEnabled( a, !d->value() );
+        return reverse;
+    }
+
+    rig->lock();
     if ( const Play *p = dynamic_cast<const Play *>(callback) ) {
         // state before the action (stopped, or about to stop)
         const bool stopped = a->paused() || a->pausing();
@@ -484,14 +495,23 @@ int InputCallbacks::kineticCall( Automaton *a, const SourceCallback *callback, d
         // restart the cycle (or play again the shot from the start)
         a->restart( beats );
     }
+    rig->unlock();
 
     return reverse;
 }
 
-void InputCallbacks::kineticRevert( Automaton *a, int reverse )
+void InputCallbacks::kineticRevert( AutomatonRig *rig, Automaton *a, int reverse )
 {
-    if ( a != nullptr && reverse != KINETIC_NONE )
+    if ( rig == nullptr || a == nullptr )
+        return;
+
+    if ( reverse == KINETIC_ENABLED || reverse == KINETIC_DISABLED )
+        rig->setEnabled( a, reverse == KINETIC_ENABLED );
+    else if ( reverse != KINETIC_NONE ) {
+        rig->lock();
         a->setPaused( reverse == KINETIC_PAUSED );
+        rig->unlock();
+    }
 }
 
 InputCallbacks::Map InputCallbacks::copyMap() const

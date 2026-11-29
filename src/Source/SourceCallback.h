@@ -59,6 +59,7 @@ public:
         CALLBACK_UNIFORM,
         CALLBACK_CODE,
         CALLBACK_BLENDING,
+        CALLBACK_DISABLE,
         CALLBACK_INVALID
     } CallbackType;
 
@@ -231,6 +232,26 @@ public:
     SourceCallback *clone() const override;
     SourceCallback *reverse(Source *s) const override;
     CallbackType type () const override { return CALLBACK_PLAY; }
+    void accept (Visitor& v) override;
+};
+
+/**
+ * @brief The Disable callback disables or enables a kinetic (see InputCallbacks::kineticCall):
+ * it does nothing on a source
+ */
+class Disable : public SourceCallback
+{
+    bool disable_;
+
+public:
+    Disable (bool on = true, bool revert = false);
+
+    bool value () const { return disable_;}
+    void setValue (bool on) { disable_ = on; }
+
+    void update (Source *s, float dt) override;
+    SourceCallback *clone() const override;
+    CallbackType type () const override { return CALLBACK_DISABLE; }
     void accept (Visitor& v) override;
 };
 

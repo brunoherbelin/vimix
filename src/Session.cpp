@@ -200,10 +200,8 @@ void Session::update(float dt)
                     // 1. Case of target as a kinetic: act on the automaton directly
                     // (it waits for the beat on its own: no delay)
                     if (Automaton *a = targetKinetic(k->second.target_, this)) {
-                        automatons_->lock();
-                        k->second.kinetic_reverse_ = InputCallbacks::kineticCall(a, k->second.model_,
+                        k->second.kinetic_reverse_ = InputCallbacks::kineticCall(automatons_, a, k->second.model_,
                                                                                  Metronome::manager().beats());
-                        automatons_->unlock();
                     }
                     // 2. Case of target as sources (a source, a batch, or the current source)
                     else {
@@ -245,11 +243,8 @@ void Session::update(float dt)
                     k->second.instances_.clear();
                     // revert the state of a kinetic target
                     if (k->second.kinetic_reverse_ != InputCallbacks::KINETIC_NONE) {
-                        if (Automaton *a = targetKinetic(k->second.target_, this)) {
-                            automatons_->lock();
-                            InputCallbacks::kineticRevert(a, k->second.kinetic_reverse_);
-                            automatons_->unlock();
-                        }
+                        if (Automaton *a = targetKinetic(k->second.target_, this))
+                            InputCallbacks::kineticRevert(automatons_, a, k->second.kinetic_reverse_);
                         k->second.kinetic_reverse_ = InputCallbacks::KINETIC_NONE;
                     }
                 }
@@ -258,6 +253,14 @@ void Session::update(float dt)
                 k->second.active_ = input_active;
             }
         }
+    }
+
+    // user actions have priority over automatons: callbacks (input mapping, OSC,
+    // user interface) change the sources first, and automatons take their changes
+    // in the rest pose of sources (instead of overwriting them)
+    for (auto it = sources_.begin(); it != sources_.end(); ++it) {
+        if ( !(*it)->failed() )
+            (*it)->updateCallbacks(dt);
     }
 
     // automatons move the sources before they are updated
