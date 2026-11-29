@@ -403,10 +403,12 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                 ImGui::SetKeyboardFocusHere();
                 name_focus_ = false;
             }
-            if (ImGui::InputText("##rowname", name_buffer_, 64, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)
+            if (ImGui::InputText("##rowname", name_buffer_, 64,
+                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsNoBlank)
                 || ImGui::IsItemDeactivatedAfterEdit()) {
                 if (strlen(name_buffer_) > 0 && a->name() != name_buffer_) {
-                    a->setName(name_buffer_);
+                    // (one word, unique among kinetics and sources: can be targetted by OSC)
+                    rig->rename(a, name_buffer_);
                     Action::manager().store(a->name() + ": Rename");
                 }
                 name_editing_ = 0;

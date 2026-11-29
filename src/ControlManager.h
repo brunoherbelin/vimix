@@ -180,6 +180,8 @@ protected:
                             osc::ReceivedMessageArgumentStream arguments);
     bool receiveBatchAttribute(int batch, const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);
+    bool receiveKineticAttribute(class Automaton *target, const std::string &attribute,
+                            osc::ReceivedMessageArgumentStream arguments);
     bool receiveSessionAttribute(const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);
     void receiveMultitouchAttribute(const std::string &attribute,

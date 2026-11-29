@@ -26,6 +26,7 @@
 #include "IconsFontAwesome5.h"
 #include "defines.h"
 #include "Metronome.h"
+#include "Toolkit/BaseToolkit.h"
 #include "Settings.h"
 #include "Log.h"
 #include "Mixer.h"
@@ -289,11 +290,12 @@ Automaton *AutomatonRig::add (Automaton::Type t, View *view)
     const float zoom = std::max(view->scene.root()->scale_.x, 0.01f);
     a->reset(glm::vec2(c), 1.2f / zoom);
 
-    // unique name by type
-    int n = 1;
-    for (auto b : automatons_)
-        n += b->type() == t ? 1 : 0;
-    a->setName( Automaton::Types[t].second + " " + std::to_string(n) );
+    // unique name by type, as one word (e.g. "FreePath1")
+    for (int n = 1; n < 1000; ++n) {
+        a->setName( Automaton::Types[t].second + " " + std::to_string(n) );
+        if ( find(a->name()) == nullptr && session_->find(a->name()) == session_->end() )
+            break;
+    }
 
     // in a ViewSpace shown
     // in the ViewSpace shown, or of the current source if several shown, or the first
@@ -365,6 +367,29 @@ Automaton *AutomatonRig::find (uint64_t id) const
 {
     auto it = std::find_if(automatons_.begin(), automatons_.end(), [id](Automaton *a) { return a->id() == id; });
     return it != automatons_.end() ? *it : nullptr;
+}
+
+Automaton *AutomatonRig::find (const std::string &name) const
+{
+    auto it = std::find_if(automatons_.begin(), automatons_.end(), [&name](Automaton *a) { return a->name() == name; });
+    return it != automatons_.end() ? *it : nullptr;
+}
+
+void AutomatonRig::rename (Automaton *a, const std::string &name)
+{
+    if (a == nullptr)
+        return;
+
+    // names already used by the other automatons, and by the sources
+    // (both can be targetted by their name in OSC messages)
+    std::list<std::string> names = session_->getNameList();
+    for (auto b : automatons_)
+        if (b != a)
+            names.push_back(b->name());
+
+    // make it a valid one-word name first (see Automaton::setName), then unique
+    a->setName( name );
+    a->setName( BaseToolkit::uniqueName( a->name(), names ) );
 }
 
 Automaton *AutomatonRig::selected () const

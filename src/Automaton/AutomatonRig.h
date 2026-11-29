@@ -65,6 +65,10 @@ public:
     void remove (Automaton *a);
     void clear ();
     Automaton *find (uint64_t id) const;
+    // find by name (names are unique, see rename)
+    Automaton *find (const std::string &name) const;
+    // rename an automaton, with a name unique among automatons and sources of the session
+    void rename (Automaton *a, const std::string &name);
     // remove a link of a path automaton (the source stays where it is)
     void unlink (PathAutomaton *a, const AutomatonLink &link);
     // enable or disable an automaton: linked sources of path automatons stay

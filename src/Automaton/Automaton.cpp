@@ -47,6 +47,32 @@ std::vector< std::pair<const char *, std::string> > Automaton::Types = {
 
 std::vector< std::string > Automaton::Shapes = { "Linear", "Smooth", "Pulse" };
 
+void Automaton::setName (const std::string &n)
+{
+    // one word: words are concatenated, the next words starting with a capital letter
+    // (e.g. "Free path 1" -> "FreePath1", also converts names of older sessions)
+    std::string word;
+    bool capital = false;
+    for (char c : BaseToolkit::transliterate(n)) {
+        if ( std::isspace( (unsigned char) c ) )
+            capital = !word.empty();
+        else {
+            // '/' is the separator of OSC addresses
+            if (c == '/')
+                c = '_';
+            if (capital)
+                c = std::toupper( (unsigned char) c );
+            word += c;
+            capital = false;
+        }
+    }
+    // keep the previous name if nothing remains (never empty)
+    if (!word.empty())
+        name_ = word;
+    else if (name_.empty())
+        name_ = "Kinetic";
+}
+
 Automaton *Automaton::create (Type t, View::Mode m, uint64_t id)
 {
     if (!accepts(t, m))

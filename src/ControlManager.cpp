@@ -58,6 +58,9 @@
 #include "Source/CanvasSource.h"
 #include "Player/MediaPlayer.h"
 #include "Source/SourceCallback.h"
+#include "Automaton/Automaton.h"
+#include "Automaton/AutomatonRig.h"
+#include "InputCallbacks.h"
 #include "ImageProcessingShader.h"
 #include "ActionManager.h"
 #include "View/TransitionView.h"
@@ -275,12 +278,19 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                 else {
                     // try to find source by given name
                     Source *s = Mixer::manager().findSource(target.substr(1));
+                    // otherwise try to find a kinetic by given name (in the live session)
+                    Automaton *a = s ? nullptr : Mixer::manager().liveSession()->automatons()->find(target.substr(1));
                     // if a source with the given target name or index was found
                     if (s) {
                         // apply attributes to source
                         if ( Control::manager().receiveSourceAttribute(s, attribute, m.ArgumentStream()) )
                             // and send back feedback if needed
                             Control::manager().sendSourceAttibutes(remoteEndpoint, m.ArgumentStream(), target, s);
+                    }
+                    // if a kinetic with the given target name was found
+                    else if (a) {
+                        if ( !Control::manager().receiveKineticAttribute(a, attribute, m.ArgumentStream()) )
+                            Log::Info(CONTROL_OSC_MSG "Unknown attribute '%s' for kinetic %s requested by %s.", attribute.c_str(), target.c_str(), sender);
                     }
                     else
                         Log::Info(CONTROL_OSC_MSG "Unknown target '%s' requested by %s.", target.c_str(), sender);
@@ -1297,6 +1307,47 @@ bool Control::receiveSourceAttribute(Source *target, const std::string &attribut
     }
 
     return send_feedback;
+}
+
+bool Control::receiveKineticAttribute(Automaton *target, const std::string &attribute,
+                                     osc::ReceivedMessageArgumentStream arguments)
+{
+    if (target == nullptr)
+        return false;
+
+    // the action to execute on the kinetic (see InputCallbacks::kineticCall)
+    SourceCallback *action = nullptr;
+
+    /// e.g. '/vimix/FreePath1/play' or '/vimix/FreePath1/play f 1' or '/vimix/FreePath1/play f 0'
+    if ( attribute.compare(OSC_SOURCE_PLAY) == 0) {
+        float on = 1.f;
+        if ( !arguments.Eos())
+            arguments >> on >> osc::EndMessage;
+        action = new Play(on > 0.5f);
+    }
+    /// e.g. '/vimix/FreePath1/pause' or '/vimix/FreePath1/pause f 1' or '/vimix/FreePath1/pause f 0'
+    else if ( attribute.compare(OSC_SOURCE_PAUSE) == 0) {
+        float on = 1.f;
+        if ( !arguments.Eos())
+            arguments >> on >> osc::EndMessage;
+        action = new Play(on < 0.5f);
+    }
+    /// e.g. '/vimix/FreePath1/replay'
+    else if ( attribute.compare(OSC_SOURCE_REPLAY) == 0) {
+        action = new RePlay;
+    }
+
+    if (action == nullptr)
+        return false;
+
+    // same behavior as input mapping (e.g. play of a single cycle plays it again)
+    AutomatonRig *rig = Mixer::manager().liveSession()->automatons();
+    rig->lock();
+    InputCallbacks::kineticCall(target, action, Metronome::manager().beats());
+    rig->unlock();
+    delete action;
+
+    return true;
 }
 
 bool Control::receiveBatchAttribute(int i, const std::string &attribute,

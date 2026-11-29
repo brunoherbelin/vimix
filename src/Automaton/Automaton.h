@@ -60,7 +60,9 @@ public:
     inline uint64_t id () const { return id_; }
     inline View::Mode mode () const { return mode_; }
     inline std::string name () const { return name_; }
-    inline void setName (const std::string &n) { name_ = n; }
+    // NB: the name identifies the automaton in OSC messages: it is made of one word
+    // (spaces removed, words capitalized e.g. "Free path" -> "FreePath", no '/')
+    void setName (const std::string &n);
     inline bool enabled () const { return enabled_; }
     void setEnabled (bool on);
     // ViewSpace : an automaton acts only on the sources of its ViewSpace,
