@@ -483,7 +483,7 @@ int InputCallbacks::kineticCall( AutomatonRig *rig, Automaton *a, const SourceCa
         // triggered repeatedly); waiting to start → nothing
         if ( p->value() && !a->loop() ) {
             if ( !stopped && !a->resuming() )
-                a->restart( beats );
+                a->restart( beats, rig->phaseLock() );
             else if ( stopped )
                 a->setPaused( false );
         }
@@ -493,7 +493,7 @@ int InputCallbacks::kineticCall( AutomatonRig *rig, Automaton *a, const SourceCa
     }
     else if ( dynamic_cast<const RePlay *>(callback) != nullptr ) {
         // restart the cycle (or play again the shot from the start)
-        a->restart( beats );
+        a->restart( beats, rig->phaseLock() );
     }
     rig->unlock();
 

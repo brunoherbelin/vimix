@@ -543,7 +543,9 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
         std::string tip = "Restart the cycle of the kinetic at the next beat,\nor play again a single cycle.";
         if (Automaton *a = targetKinetic(target, Mixer::manager().session()))
-            tip = a->loop() ? "Restart the cycle of the kinetic at the next beat."
+            tip = a->loop() ? ( Mixer::manager().session()->automatons()->phaseLock()
+                                ? "Restart the cycle of the kinetic\nat the next start of its cycle (phase locked)."
+                                : "Restart the cycle of the kinetic at the next beat." )
                             : a->sync() ? "Play the single cycle of the kinetic\nfrom the start, at the next beat."
                                         : "Play the single cycle of the kinetic\nfrom the start, now.";
         testButton(callback, target, tip, ICON_VI_RESTART);

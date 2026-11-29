@@ -594,7 +594,7 @@ void AutomatonRig::restart ()
     std::lock_guard<std::mutex> lock(access_);
     const double b = Metronome::manager().beats();
     for (auto a : automatons_)
-        a->restart(b);
+        a->restart(b, phase_lock_);
 }
 
 void AutomatonRig::setPhaseLock (bool on)
@@ -1023,7 +1023,7 @@ void AutomatonRig::doubleclic ()
         // (nothing to do if waiting to start)
         if (!a->loop() && !a->paused()) {
             if (!a->resuming()) {
-                a->restart(beats_);
+                a->restart(beats_, phase_lock_);
                 label = ": Play again";
             }
         }

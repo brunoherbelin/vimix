@@ -113,7 +113,7 @@ static double nextBeat (double beats)
 
 Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true),
     paused_(false), pausing_(false), resuming_(false), resume_at_(TIME_UNSET), stop_at_(TIME_UNSET),
-    loop_(true), sync_(false), shot_(0.0), replay_(false), shot_from_(TIME_UNSET),
+    loop_(true), sync_(false), shot_(0.0), replay_(false), shot_from_(TIME_UNSET), halted_(false),
     time_(0.0), period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false), progress_(0.0),
     uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
 {
@@ -222,7 +222,7 @@ void Automaton::hold ()
     shot_from_ = TIME_UNSET;
 }
 
-void Automaton::restart (double beats)
+void Automaton::restart (double beats, bool phaselock)
 {
     stop_at_ = TIME_UNSET;
     // one cycle: play again from the start, at the next beat if synced, now otherwise
@@ -234,11 +234,18 @@ void Automaton::restart (double beats)
         setResuming(true);
         return;
     }
-    // beat time where the cycle starts: on the beat
-    const double start = nextBeat(beats);
+    // beat time where the cycle starts
+    double start = beats;
+    // phase locked: next start of the cycle in phase (now if on it), the phase is unchanged
+    if (phaselock)
+        start = offset_ + period_ * std::ceil((beats - offset_) / period_ - 1e-6);
+    // otherwise on the next beat, with the phase changed for the cycle to start on that beat
+    else {
+        start = nextBeat(beats);
+        offset_ = start - period_ * std::floor(start / period_);
+    }
     // the state is the start of the cycle at that time
     time_ = start;
-    offset_ = start - period_ * std::floor(start / period_);
     // hold at start until then, and play (see animate)
     paused_ = false;
     pausing_ = false;
@@ -341,6 +348,16 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
                                1.f / std::max(std::abs(frame_->scale_.y), 1e-3f), 1.f );
     root_->translation_ = glm::vec3( -frame_->translation_.x * root_->scale_.x,
                                      -frame_->translation_.y * root_->scale_.y, 0.f );
+    // disabled: the motion stops immediately where it is (the play status is unchanged)
+    if (!active()) {
+        halted_ = true;
+        motion();
+        updateGrips();
+        return;
+    }
+    // enabled again: continue from where the motion stopped
+    if (halted_)
+        unhalt(beats);
     // one cycle (not looping): a shot on its own clock, from the start to the end
     // of the cycle, not aligned with cycles in beats (the phase is not used, and
     // never shifted). It starts at the next beat if synced, now otherwise.
@@ -427,6 +444,34 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
     progress_ = AutomatonMath::progress(time_, period_, offset_);
     motion();
     updateGrips();
+}
+
+void Automaton::unhalt (double beats)
+{
+    halted_ = false;
+
+    // a pause requested while halted: stay paused
+    if (pausing_) {
+        paused_ = true;
+        pausing_ = false;
+        stop_at_ = TIME_UNSET;
+    }
+
+    // a play (or restart) requested while halted, and time to resume already passed:
+    // compute again the beat time to resume (see animate)
+    if (resuming_ && resume_at_ != TIME_UNSET && resume_at_ < beats)
+        resume_at_ = TIME_UNSET;
+
+    if (paused_ || resuming_)
+        return;
+
+    // shot playing: continue now from where it stopped (its start time is computed again)
+    if (!loop_)
+        shot_from_ = TIME_UNSET;
+    // looping: resume as when playing after a pause, i.e. at the next beat or, if the
+    // phase is locked, when the cycle comes back to where it stopped (no jump)
+    else
+        setResuming(true);
 }
 
 void Automaton::updateGrips ()

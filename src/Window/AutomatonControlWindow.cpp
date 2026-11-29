@@ -551,8 +551,9 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         const float width_curve = selected ? 2.5f : 1.5f;
 
         // play head of the automaton: moving with beats when playing,
-        // otherwise frozen at the location of pause (first occurrence in this page)
-        const bool still = a->paused() || a->resuming();
+        // otherwise frozen at the location of pause or where the motion was
+        // stopped by disabling (first occurrence in this page)
+        const bool still = a->paused() || a->resuming() || !a->active();
         double th = beats;
         if (still)
             th = a->time() - a->period() * std::floor((a->time() - page) / a->period());
@@ -719,28 +720,31 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     // restart: back to start of cycle
     if (ImGui::Button(ICON_FA_FAST_BACKWARD)) {
         rig->lock();
-        a->restart( Metronome::manager().beats() );
+        a->restart( Metronome::manager().beats(), rig->phaseLock() );
         rig->unlock();
         Action::manager().store(a->name() + ": Restart");
     }
     if (ImGui::IsItemHovered())
         ImGuiToolkit::ToolTip(!a->loop() ? (a->sync() ? "Restart\nPlay from the start at the next beat"
                                                       : "Restart\nPlay from the start now")
-                                         : "Restart\nStart cycle at the next beat");
+                                         : rig->phaseLock() ? "Restart\nBack to start, play at the next start of cycle (phase locked)"
+                                                            : "Restart\nStart cycle at the next beat");
 
-    // play / pause toggle (stopped, or about to stop)
+    // play / pause toggle: the action applies to the state requested (stopped, or about to stop),
+    // but the icon shows the state of the motion (it changes when the action pending is effective)
     // One cycle is played (or played again from the start), never paused
     ImGui::SameLine(0, h_space);
     const bool once = !a->loop();
     const bool stopped = a->paused() || a->pausing();
-    if (ImGui::Button(stopped || once ? ICON_FA_PLAY : ICON_FA_PAUSE,
+    const bool moving = !a->paused() && !a->resuming();
+    if (ImGui::Button(!moving || once ? ICON_FA_PLAY : ICON_FA_PAUSE,
                       ImVec2(ImGui::GetFrameHeightWithSpacing(), 0))) {
         // (one cycle waiting to start: nothing to do)
         if (stopped || !once || !a->resuming()) {
             const bool replay = once && !stopped;
             rig->lock();
             if (replay)
-                a->restart( Metronome::manager().beats() );
+                a->restart( Metronome::manager().beats(), rig->phaseLock() );
             else
                 a->setPaused( !stopped );
             rig->unlock();
@@ -756,11 +760,11 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
                                 : stopped ? "Play\nPlay the cycle once, starting " + when
                                           : "Play\nPlay again from the start, " + when;
         else if (a->pausing())
-            tip = "Play\nCancel pause and continue motion";
+            tip = "Pause\nCancel pause and continue motion";
         else if (a->paused())
             tip = "Play\nContinue motion " + when;
         else if (a->resuming())
-            tip = "Pause\nCancel play and stay still";
+            tip = "Play\nCancel play and stay still";
         else
             tip = "Pause\nStop motion at the next beat";
         ImGuiToolkit::ToolTip(tip.c_str());

@@ -88,9 +88,11 @@ public:
     inline double resumeTime () const { return resume_at_; }
     // pause immediately (e.g. when loading)
     void hold ();
-    // looping: start the cycle at the next beat (the phase changes to start on that beat)
+    // looping: back to the start of the cycle, and play from there at the next beat (the
+    // phase changes to start on that beat), or, if the phase is locked, at the next start
+    // of the cycle (the phase is unchanged)
     // shot: play again from the start (at the next beat if synced, now otherwise)
-    void restart (double beats);
+    void restart (double beats, bool phaselock);
     // loop, or play a shot synced to beat (starting at the next beat) or not (starting now)
     // NB: a shot is never aligned with the cycles of beats (the phase is not used)
     inline bool loop () const { return loop_; }
@@ -197,6 +199,9 @@ protected:
     double shot_;
     bool replay_;
     double shot_from_;
+    // motion stopped because not active (disabled), until active again
+    bool halted_;
+    void unhalt (double beats);
 
     // timing, geometry and state
     double time_;
