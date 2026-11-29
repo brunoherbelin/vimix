@@ -6,9 +6,7 @@
 #include <glm/glm.hpp>
 
 /**
- * Pure math of automatons: no dependency to vimix (only glm),
- * so that it can be compiled and tested standalone
- * (see tests/automaton/test_automaton_math.cpp)
+ * Pure math of automatons: no dependency to vimix (only glm)
  *
  * All timing is expressed in beats (of the Metronome); the
  * progress in the cycle of an automaton is a fraction in [0 1[
@@ -40,6 +38,11 @@ float wave (float u, int shape = SHAPE_LINEAR);
 
 // fraction of the cycle where the wave is at maximum
 float wavePeak (int shape);
+
+// inverse functions: fraction of the cycle where the ramp, or the wave on its
+// rising (or falling) part, reaches the given value
+float rampInverse (float value, int shape = SHAPE_LINEAR);
+float waveInverse (float value, int shape = SHAPE_LINEAR, bool rising = true);
 
 // point on ellipse at given turn [0 1] (counter clockwise, starting on the right)
 glm::vec2 ellipse (glm::vec2 center, glm::vec2 radius, float turn);

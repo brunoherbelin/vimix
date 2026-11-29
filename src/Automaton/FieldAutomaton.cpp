@@ -68,9 +68,8 @@ void HeartAutomaton::reset (glm::vec2 c, float size)
 void HeartAutomaton::constrain (int)
 {
     // the maximum radius is beyond the disk radius
-    const float r0 = std::max(0.01f, glm::distance(controls_[0], controls_[1]));
-    float r1 = glm::distance(controls_[0], controls_[2]);
-    if (r1 < r0 + 0.01f) {
+    const float r0 = std::max(0.01f, innerRadius());
+    if (maxRadius() < r0 + 0.01f) {
         glm::vec2 d = controls_[2] - controls_[0];
         d = glm::length(d) > 1e-5f ? glm::normalize(d) : glm::vec2(1.f, 0.f);
         controls_[2] = controls_[0] + d * (r0 + 0.01f);
@@ -79,19 +78,17 @@ void HeartAutomaton::constrain (int)
 
 void HeartAutomaton::rebuild ()
 {
-    const float r0 = glm::distance(controls_[0], controls_[1]);
-    const float r1 = glm::distance(controls_[0], controls_[2]);
+    const float r0 = innerRadius();
     disk_->translation_ = glm::vec3(controls_[0], 0.005f);
     disk_->scale_ = glm::vec3(r0, r0, 1.f);
-    max_ring_ = replaceLine(root_, max_ring_, circle(controls_[0], r1), AUTOMATON_LINE_WIDTH_GUIDE, AUTOMATON_ALPHA_GUIDE, true);
+    max_ring_ = replaceLine(root_, max_ring_, circle(controls_[0], maxRadius()), AUTOMATON_LINE_WIDTH_GUIDE, AUTOMATON_ALPHA_GUIDE, true);
     max_ring_->translation_.z = 0.02f;
 }
 
 void HeartAutomaton::motion ()
 {
-    const float r0 = glm::distance(controls_[0], controls_[1]);
-    const float r1 = glm::distance(controls_[0], controls_[2]);
-    radius_ = r0 + (r1 - r0) * wave(float(progress_), shape_);
+    const float r0 = innerRadius();
+    radius_ = r0 + (maxRadius() - r0) * wave(float(progress_), shape_);
     setLine(ring_, circle(controls_[0], radius_));
     ring_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
     max_ring_->shader()->color = color(AUTOMATON_ALPHA_GUIDE);
@@ -102,7 +99,7 @@ glm::vec2 HeartAutomaton::push (glm::vec2 p) const
 {
     // sources inside the disk are not affected (e.g. the heart was placed
     // above a source while disabled): they stay in place while they remain inside
-    if (glm::distance(p, controls_[0]) < glm::distance(controls_[0], controls_[1]))
+    if (glm::distance(p, controls_[0]) < innerRadius())
         return p;
     // the others are pushed out of the ring
     return pushRadial(p, controls_[0], radius_);

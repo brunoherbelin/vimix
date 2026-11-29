@@ -89,11 +89,17 @@ void PathAutomaton::setPath (const std::vector<glm::vec2> &path, bool loop)
     path_node_->translation_.z = 0.02f;
 }
 
+AutomatonLink *PathAutomaton::findLink (const AutomatonLink &link)
+{
+    auto it = std::find_if(links_.begin(), links_.end(),
+                           [&link](const AutomatonLink &l) { return l.sameElement(link); });
+    return it != links_.end() ? &(*it) : nullptr;
+}
+
 void PathAutomaton::addLink (const AutomatonLink &link)
 {
-    for (auto &l : links_)
-        if (l.sameElement(link))
-            return;
+    if (findLink(link))
+        return;
     links_.push_back(link);
     createLinkNodes();
 }
@@ -102,19 +108,6 @@ void PathAutomaton::removeLink (const AutomatonLink &link)
 {
     links_.remove_if([&link](const AutomatonLink &l) { return l.sameElement(link); });
     createLinkNodes();
-}
-
-bool PathAutomaton::toggleLink (const AutomatonLink &link)
-{
-    auto it = std::find_if(links_.begin(), links_.end(),
-                           [&link](const AutomatonLink &l) { return l.sameElement(link); });
-    const bool add = it == links_.end();
-    if (add)
-        links_.push_back(link);
-    else
-        links_.erase(it);
-    createLinkNodes();
-    return add;
 }
 
 std::set<uint64_t> PathAutomaton::linkedSources () const
@@ -285,20 +278,7 @@ float CircularAutomaton::curve (float u) const
 std::vector<float> CircularAutomaton::events () const
 {
     // quarters of turn
-    std::vector<float> e;
-    for (int q = 1; q < 4; ++q) {
-        const float target = float(q) * 0.25f;
-        float a = 0.f, b = 1.f;
-        for (int i = 0; i < 24; ++i) {
-            const float m = 0.5f * (a + b);
-            if (ramp(m, shape_) < target)
-                a = m;
-            else
-                b = m;
-        }
-        e.push_back(0.5f * (a + b));
-    }
-    return e;
+    return { rampInverse(0.25f, shape_), rampInverse(0.5f, shape_), rampInverse(0.75f, shape_) };
 }
 
 //
@@ -412,8 +392,8 @@ std::vector<float> FreePathAutomaton::events () const
     std::vector<float> e;
     for (size_t k = 1; k + 1 < key_fractions_.size(); ++k) {
         const float f = reverse_ ? 1.f - key_fractions_[k] : key_fractions_[k];
-        e.push_back( waveInverse(f, true) );
-        e.push_back( waveInverse(f, false) );
+        e.push_back( waveInverse(f, shape_, true) );
+        e.push_back( waveInverse(f, shape_, false) );
     }
     e.push_back( wavePeak(shape_) );
     std::sort(e.begin(), e.end());

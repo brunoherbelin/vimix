@@ -6,14 +6,12 @@
 class Mesh;
 
 /**
- * @brief The FieldAutomaton acts on all the sources of its view,
- * by pushing their positions away from an area
+ * @brief The FieldAutomaton acts on all the sources of its view (in its ViewSpace,
+ * and not locked), by pushing their positions away from an area
  */
 class FieldAutomaton : public Automaton
 {
 public:
-    bool field () const override { return true; }
-
     // position of a source at rest point p, given the current state of the field
     virtual glm::vec2 push (glm::vec2 p) const = 0;
 
@@ -45,7 +43,10 @@ protected:
     void constrain (int grip) override;
     glm::vec2 center () const override { return controls_[0]; }
     bool gripShown (size_t i) const override { return i > 0; }
+    inline float innerRadius () const { return glm::distance(controls_[0], controls_[1]); }
+    inline float maxRadius () const { return glm::distance(controls_[0], controls_[2]); }
 
+    // current radius of the ring
     float radius_;
     Mesh *disk_;
     LineStrip *ring_;
@@ -75,7 +76,10 @@ protected:
     glm::vec2 center () const override { return controls_[0]; }
     bool gripShown (size_t i) const override { return i > 0; }
 
+    // unit vector along the lines
     glm::vec2 direction () const;
+
+    // maximum and current half gap between the lines
     float halfgap_;
     float gap_;
     LineStrip *axis_;

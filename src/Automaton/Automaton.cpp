@@ -105,9 +105,17 @@ bool Automaton::accepts (Type t, View::Mode m)
     return false;
 }
 
-Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), sync_(false), shot_(0.0), replay_(false), shot_from_(RESUME_UNSET), stop_at_(RESUME_UNSET), time_(0.0),
-    period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false),
-    progress_(0.0), uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
+// first beat at or after given beat time (the same beat if on the beat)
+static double nextBeat (double beats)
+{
+    return std::ceil(beats - 1e-6);
+}
+
+Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true),
+    paused_(false), pausing_(false), resuming_(false), resume_at_(TIME_UNSET), stop_at_(TIME_UNSET),
+    loop_(true), sync_(false), shot_(0.0), replay_(false), shot_from_(TIME_UNSET),
+    time_(0.0), period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false), progress_(0.0),
+    uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
 {
     if (id_ == 0)
         id_ = BaseToolkit::uniqueId();
@@ -175,7 +183,7 @@ void Automaton::setEnabled (bool on)
 void Automaton::setPaused (bool on)
 {
     // (stop time is computed again in animate)
-    stop_at_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
     if (on) {
         // playing one cycle: cannot pause
         if (!canPause())
@@ -183,7 +191,7 @@ void Automaton::setPaused (bool on)
         // pausing while waiting to resume: stay still
         // (one cycle playing while waiting to play again: continue)
         if (resuming_) {
-            if (loop_ || shot_from_ == RESUME_UNSET)
+            if (loop_ || shot_from_ == TIME_UNSET)
                 paused_ = true;
             resuming_ = false;
             replay_ = false;
@@ -210,13 +218,13 @@ void Automaton::hold ()
     pausing_ = false;
     resuming_ = false;
     replay_ = false;
-    stop_at_ = RESUME_UNSET;
-    shot_from_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
+    shot_from_ = TIME_UNSET;
 }
 
 void Automaton::restart (double beats)
 {
-    stop_at_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
     // one cycle: play again from the start, at the next beat if synced, now otherwise
     // (continues to play until then, see animate)
     if (!loop_) {
@@ -227,7 +235,7 @@ void Automaton::restart (double beats)
         return;
     }
     // beat time where the cycle starts: on the beat
-    const double start = std::ceil(beats - 1e-6);
+    const double start = nextBeat(beats);
     // the state is the start of the cycle at that time
     time_ = start;
     offset_ = start - period_ * std::floor(start / period_);
@@ -244,12 +252,12 @@ void Automaton::changeMode (bool loop, bool sync)
     loop_ = loop;
     sync_ = sync;
     // compute again when to stop or to resume (see animate)
-    stop_at_ = RESUME_UNSET;
-    resume_at_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
+    resume_at_ = TIME_UNSET;
     // one cycle: start the shot from the current progress in the cycle
     if (was_loop && !loop_) {
         shot_ = AutomatonMath::progress(time_, period_, offset_);
-        shot_from_ = RESUME_UNSET;
+        shot_from_ = TIME_UNSET;
     }
     // looping again: at the same progress in the cycle (when paused)
     else if (!was_loop && loop_) {
@@ -271,28 +279,28 @@ void Automaton::setSync (bool on)
 void Automaton::setShot (double u)
 {
     shot_ = std::max(0.0, std::min(u, 1.0));
-    shot_from_ = RESUME_UNSET;
+    shot_from_ = TIME_UNSET;
 }
 
 void Automaton::setPeriod (double p)
 {
     // a period is at least 1/16th of a beat
     period_ = std::max(p, 1.0 / 16.0);
-    stop_at_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
     // a shot playing continues at the same progress
-    if (shot_from_ != RESUME_UNSET)
+    if (shot_from_ != TIME_UNSET)
         shot_from_ = time_ - shot_ * period_;
 }
 
 void Automaton::setOffset (double o)
 {
     offset_ = o;
-    stop_at_ = RESUME_UNSET;
+    stop_at_ = TIME_UNSET;
 }
 
 void Automaton::setControls (const std::vector<glm::vec2> &c)
 {
-    if (c.size() < controls_.size() && type() != AUTOMATON_PATH)
+    if (!acceptsControls(c.size()))
         return;
     controls_ = c;
     constrain(GRIP_NONE);
@@ -342,15 +350,15 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
         if (pausing_) {
             pausing_ = false;
             paused_ = true;
-            shot_from_ = RESUME_UNSET;
+            shot_from_ = TIME_UNSET;
         }
         // playing: beat time of the start of the shot
-        if (!paused_ && !resuming_ && shot_from_ == RESUME_UNSET)
+        if (!paused_ && !resuming_ && shot_from_ == TIME_UNSET)
             shot_from_ = beats - shot_ * period_;
         // waiting to play (again)
         if (resuming_) {
-            if (resume_at_ == RESUME_UNSET)
-                resume_at_ = sync_ ? std::ceil(beats - 1e-6) : beats;
+            if (resume_at_ == TIME_UNSET)
+                resume_at_ = sync_ ? nextBeat(beats) : beats;
             if (beats >= resume_at_) {
                 // from the start if played again, or if at the end
                 if (replay_ || shot_ >= 1.0)
@@ -358,14 +366,14 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
                 shot_from_ = resume_at_ - shot_ * period_;
                 resuming_ = false;
                 replay_ = false;
-                resume_at_ = RESUME_UNSET;
+                resume_at_ = TIME_UNSET;
             }
         }
         // the shot plays (also while waiting to play again) until its end
-        if (shot_from_ != RESUME_UNSET) {
+        if (shot_from_ != TIME_UNSET) {
             shot_ = std::max(0.0, std::min(1.0, (beats - shot_from_) / period_));
             if (shot_ >= 1.0) {
-                shot_from_ = RESUME_UNSET;
+                shot_from_ = TIME_UNSET;
                 if (!resuming_)
                     paused_ = true;
             }
@@ -379,7 +387,7 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
     if (resuming_) {
         // first beat time from which the motion can continue where it stopped
         // (resume immediately if on the same beat)
-        if (resume_at_ == RESUME_UNSET) {
+        if (resume_at_ == TIME_UNSET) {
             // phase locked: when the cycle comes back to the point where it stopped
             if (phaselock)
                 resume_at_ = time_ + period_ * std::ceil((beats - time_) / period_ - 1e-6);
@@ -399,19 +407,19 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
                 offset_ = o;
             }
             resuming_ = false;
-            resume_at_ = RESUME_UNSET;
+            resume_at_ = TIME_UNSET;
         }
     }
     if (!paused_ && !resuming_) {
         // pause pending: play until the next beat (immediately if on the beat), then pause
         if (pausing_) {
-            if (stop_at_ == RESUME_UNSET)
-                stop_at_ = std::ceil(beats - 1e-6);
+            if (stop_at_ == TIME_UNSET)
+                stop_at_ = nextBeat(beats);
             if (beats >= stop_at_) {
                 beats = stop_at_;
                 paused_ = true;
                 pausing_ = false;
-                stop_at_ = RESUME_UNSET;
+                stop_at_ = TIME_UNSET;
             }
         }
         time_ = beats;
@@ -501,21 +509,17 @@ void Automaton::accept (Visitor &v)
     v.visit(*this);
 }
 
-float Automaton::waveInverse (float value, bool rising) const
+// path of a line without degenerated segments (at least 2 points, not on top of each other)
+static std::vector<glm::vec2> linePath (const std::vector<glm::vec2> &path)
 {
-    // bisection on the monotonic part of the wave
-    const float peak = AutomatonMath::wavePeak(shape_);
-    float a = rising ? 0.f : peak;
-    float b = rising ? peak : 1.f;
-    for (int i = 0; i < 24; ++i) {
-        const float m = 0.5f * (a + b);
-        const float w = AutomatonMath::wave(m, shape_);
-        if ( (w < value) == rising )
-            a = m;
-        else
-            b = m;
+    std::vector<glm::vec2> p = path;
+    if (p.size() < 2)
+        p.resize(2, p.empty() ? glm::vec2(0.f) : p.front());
+    for (size_t i = 1; i < p.size(); ++i) {
+        if (glm::distance(p[i], p[i-1]) < 1e-5f)
+            p[i] += glm::vec2(1e-4f, 1e-4f);
     }
-    return 0.5f * (a + b);
+    return p;
 }
 
 LineStrip *Automaton::replaceLine (Group *parent, LineStrip *line, const std::vector<glm::vec2> &path,
@@ -527,14 +531,7 @@ LineStrip *Automaton::replaceLine (Group *parent, LineStrip *line, const std::ve
         parent->detach(line);
         delete line;
     }
-    // prevent degenerated paths
-    std::vector<glm::vec2> p = path;
-    if (p.size() < 2)
-        p.resize(2, p.empty() ? glm::vec2(0.f) : p.front());
-    for (size_t i = 1; i < p.size(); ++i) {
-        if (glm::distance(p[i], p[i-1]) < 1e-5f)
-            p[i] += glm::vec2(1e-4f, 1e-4f);
-    }
+    const std::vector<glm::vec2> p = linePath(path);
     LineStrip *l = loop ? new LineLoop(p, width) : new LineStrip(p, width);
     l->shader()->color = c;
     parent->attach(l);
@@ -543,12 +540,6 @@ LineStrip *Automaton::replaceLine (Group *parent, LineStrip *line, const std::ve
 
 void Automaton::setLine (LineStrip *line, const std::vector<glm::vec2> &path)
 {
-    if (!line)
-        return;
-    std::vector<glm::vec2> p = path;
-    for (size_t i = 1; i < p.size(); ++i) {
-        if (glm::distance(p[i], p[i-1]) < 1e-5f)
-            p[i] += glm::vec2(1e-4f, 1e-4f);
-    }
-    line->changePath(p);
+    if (line)
+        line->changePath( linePath(path) );
 }

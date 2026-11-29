@@ -17,21 +17,21 @@
  */
 struct AutomatonLink
 {
-    // id of the linked source
+    // source linked, and Handles::Type of the element (-1 for the source itself)
     uint64_t source = 0;
-    // Handles::Type of the element, or -1 for the source itself
     int handle = -1;
-    // corner of the handle (rounded picking point), and picking point in handle coordinates
+    // handle picked: its corner (rounded picking point), the picking point in handle
+    // coordinates, and the point clicked in source coordinates (NB: rotation and scale
+    // handles are grabbed on their corner of the source instead, see AutomatonRig)
     glm::vec2 corner = glm::vec2(0.f);
     glm::vec2 pick = glm::vec2(0.f);
-    // grabbed point in source coordinates (where the handle was clicked)
     glm::vec2 point = glm::vec2(0.f);
     // position of the moving part when the link was established
     glm::vec2 anchor = glm::vec2(0.f);
 
-    // runtime: position of the linked element in the scene (for drawing)
+    // runtime (not saved): position of the linked element in the scene (for drawing),
+    // and link acting (its source is in the ViewSpace of the automaton)
     glm::vec2 target = glm::vec2(0.f);
-    // runtime: the source is in the ViewSpace of the automaton (link acts)
     bool active = true;
 
     bool sameElement (const AutomatonLink &other) const;
@@ -62,17 +62,14 @@ public:
         std::list<AutomatonLink> &list_;
     };
 
-    // links to sources
+    // links to sources (a source can be linked by several elements, an element only once)
     inline Links links () { return Links(links_); }
     inline const std::list<AutomatonLink> &links () const { return links_; }
-    // ids of the sources linked (a source can be linked by several elements)
     std::set<uint64_t> linkedSources () const;
-    // add the link (the same element can be linked only once)
+    // link of the same element (nullptr if not linked)
+    AutomatonLink *findLink (const AutomatonLink &link);
     void addLink (const AutomatonLink &link);
-    // remove the link of the same element
     void removeLink (const AutomatonLink &link);
-    // add the link, or remove it if the same element is already linked; returns true if added
-    bool toggleLink (const AutomatonLink &link);
     // update drawing of links (after targets were updated)
     void updateLinks ();
     // draw a line from mover to given point while user is creating a link
@@ -84,9 +81,8 @@ public:
 protected:
     PathAutomaton (View::Mode m, uint64_t id);
 
-    // place the moving part (and its symbol)
+    // place the moving part, set the line of the path
     void setMover (glm::vec2 p);
-    // update the line of the path
     void setPath (const std::vector<glm::vec2> &path, bool loop = false);
     // create the drawing of links (when links are added or removed)
     void createLinkNodes ();
@@ -94,6 +90,7 @@ protected:
     glm::vec2 mover_;
     std::list<AutomatonLink> links_;
 
+    // scene
     Symbol *mover_node_;
     LineStrip *path_node_;
     Group *links_node_;
@@ -167,11 +164,13 @@ public:
     float curve (float u) const override;
     std::vector<float> events () const override;
 
-    // add a key point after the last one, or remove the last one
+    // any number of key points, at least 2
+    bool acceptsControls (size_t n) const override { return n >= 2; }
+    // add a key point after the last one, or remove the last one (at least 2 remain)
     void addKey ();
     void removeKey ();
 
-    // buttons to add / remove key points first (shown if selected)
+    // buttons to add / remove key points are picked first (shown if selected)
     int pick (glm::vec2 p) const override;
 
 protected:
@@ -186,6 +185,7 @@ protected:
     Symbol *add_key_;
     Symbol *remove_key_;
 
+    // smooth path, and fractions of its length at key points
     AutomatonMath::ArcPath arc_;
     std::vector<float> key_fractions_;
 };

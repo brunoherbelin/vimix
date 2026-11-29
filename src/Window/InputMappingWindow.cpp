@@ -506,8 +506,11 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         if (ImGui::SliderInt("##CALLBACK_PLAY", &val, 0, 1, "Pause  |   Play "))
             edited->setValue(val>0);
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
-        testButton(edited, target, std::holds_alternative<target::Kinetic>(target) ? "Play or pause the kinetic."
-                                                                                     : "Play or pause the source.", ICON_VI_PLAY);
+        std::string tip = "Play or pause the source.";
+        if (Automaton *a = targetKinetic(target, Mixer::manager().session()))
+            tip = a->loop() ? "Play or pause the kinetic."
+                            : "Play the single cycle of the kinetic\n(again from the start if playing).";
+        testButton(edited, target, tip, ICON_VI_PLAY);
     }
         break;
 
@@ -517,7 +520,12 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
         ImGuiToolkit::ButtonDisabled( "Restart", ImVec2(right_align, 0) );
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
-        testButton(callback, target, "Restart the cycle of the kinetic at the next beat,\nor play again a single cycle.", ICON_VI_PLAY);
+        std::string tip = "Restart the cycle of the kinetic at the next beat,\nor play again a single cycle.";
+        if (Automaton *a = targetKinetic(target, Mixer::manager().session()))
+            tip = a->loop() ? "Restart the cycle of the kinetic at the next beat."
+                            : a->sync() ? "Play the single cycle of the kinetic\nfrom the start, at the next beat."
+                                        : "Play the single cycle of the kinetic\nfrom the start, now.";
+        testButton(callback, target, tip, ICON_VI_PLAY);
     }
         break;
 

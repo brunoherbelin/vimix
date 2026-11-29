@@ -77,6 +77,32 @@ float wave (float u, int shape)
     }
 }
 
+// bisection of a monotonic function f on [a b]
+template <typename F>
+static float bisection (F f, float a, float b, float value, bool increasing)
+{
+    for (int i = 0; i < 24; ++i) {
+        const float m = 0.5f * (a + b);
+        if ( (f(m) < value) == increasing )
+            a = m;
+        else
+            b = m;
+    }
+    return 0.5f * (a + b);
+}
+
+float rampInverse (float value, int shape)
+{
+    return bisection([shape](float u) { return ramp(u, shape); }, 0.f, 1.f, value, true);
+}
+
+float waveInverse (float value, int shape, bool rising)
+{
+    const float peak = wavePeak(shape);
+    return bisection([shape](float u) { return wave(u, shape); },
+                     rising ? 0.f : peak, rising ? peak : 1.f, value, rising);
+}
+
 glm::vec2 ellipse (glm::vec2 center, glm::vec2 radius, float turn)
 {
     const float a = 2.f * PI_F * turn;

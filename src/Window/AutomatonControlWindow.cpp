@@ -612,7 +612,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             dl->AddCircleFilled(ImVec2(x, low - (low - top) * a->curve(float(a->progress()))), 4.f, col_head);
         }
         // moment when the motion will resume
-        if (a->resuming() && a->resumeTime() != Automaton::RESUME_UNSET) {
+        if (a->resuming() && a->resumeTime() != Automaton::TIME_UNSET) {
             const double tr = a->resumeTime();
             if (tr >= page && tr <= page + span) {
                 const float x = X(tr);
@@ -622,7 +622,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             }
         }
         // moment when the motion will stop (pause pending)
-        if (a->pausing() && a->stopTime() != Automaton::RESUME_UNSET) {
+        if (a->pausing() && a->stopTime() != Automaton::TIME_UNSET) {
             const double ts = a->stopTime();
             if (ts >= page && ts <= page + span) {
                 const float x = X(ts);

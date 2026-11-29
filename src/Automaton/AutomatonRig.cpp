@@ -156,14 +156,17 @@ static void transferChannels (View::Mode m, const Node *node, const AutomatonPos
 // The functions of GeometryHandleManipulation show and hide overlays and other handles:
 // the rig gives them dummy overlays and handles (never drawn)
 //
+// handles used by GeometryHandleManipulation
+#define DUMMY_HANDLES (Handles::MENU + 1)
+
 struct HandleDummies {
-    Handles *handles[15];
+    Handles *handles[DUMMY_HANDLES];
     Group *node;
     Symbol *symbol;
     Grid *grid;
     Group *grid_parent;
     HandleDummies () {
-        for (int i = 0; i < 15; ++i)
+        for (int i = 0; i < DUMMY_HANDLES; ++i)
             handles[i] = new Handles( (Handles::Type) i );
         node = new Group;
         symbol = new Symbol(Symbol::EMPTY);
@@ -206,7 +209,7 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
                               Group *target = nullptr)
 {
     FrameBuffer *fb = s->frame();
-    if (fb == nullptr || l.handle < 0 || l.handle > 14)
+    if (fb == nullptr || l.handle < 0 || l.handle >= DUMMY_HANDLES)
         return glm::vec2(0.f);
 
     // status at the start of the virtual grab
@@ -222,7 +225,7 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
     const glm::mat4 scene_to_corner_transform = source_to_corner_transform * scene_to_source_transform;
     const glm::mat4 corner_to_scene_transform = glm::inverse(scene_to_corner_transform);
 
-    // virtual mouse grab from the point clicked when linked, moved by offset
+    // virtual mouse grab from the grab point of the link, moved by offset
     const glm::vec3 scene_from = glm::vec3( source_to_scene_transform * glm::vec4(grabPoint(l), 0.f, 1.f) );
     const glm::vec3 scene_to = scene_from + glm::vec3(offset, 0.f);
 
@@ -311,7 +314,6 @@ Automaton *AutomatonRig::add (Automaton::Type t, View *view)
             break;
     }
 
-    // in a ViewSpace shown
     // in the ViewSpace shown, or of the current source if several shown, or the first
     uint vs = 0;
     bool single = false;
@@ -414,11 +416,9 @@ Automaton *AutomatonRig::selected () const
 void AutomatonRig::unlink (PathAutomaton *a, const AutomatonLink &link)
 {
     std::lock_guard<std::mutex> lock(access_);
-    if (a->active()) {
-        for (auto &l : a->links())
-            if (l.sameElement(link))
-                bake(a, l);
-    }
+    AutomatonLink *l = a->findLink(link);
+    if (l && a->active())
+        bake(a, *l);
     a->removeLink(link);
 }
 
@@ -719,7 +719,7 @@ void AutomatonRig::update ()
         if (!a->active())
             continue;
         const View::Mode m = a->mode();
-        if (a->field()) {
+        if (dynamic_cast<FieldAutomaton *>(a)) {
             for (auto &s : sources) {
                 if ( !s.second->locked() && s.second->viewSpace() == a->viewSpace()
                      && (m == View::MIXING || s.second->hasImage()) )
@@ -924,8 +924,7 @@ View::Cursor AutomatonRig::drag (View *view, glm::vec2 screen)
         AutomatonLink l;
         std::string label;
         if (pickTarget(view, screen, pa->viewSpace(), l, label)) {
-            const bool exists = std::any_of(pa->links().begin(), pa->links().end(),
-                                            [&l](const AutomatonLink &k) { return k.sameElement(l); });
+            const bool exists = pa->findLink(l) != nullptr;
             return View::Cursor(View::Cursor_Hand, std::string(exists ? ICON_FA_UNLINK " Unlink " : ICON_FA_LINK " Link ") + label);
         }
         return View::Cursor(View::Cursor_Hand, ICON_FA_LINK " Release on a source");
@@ -970,18 +969,17 @@ void AutomatonRig::release (View *view, glm::vec2 screen)
             AutomatonLink l;
             std::string target;
             if (pickTarget(view, screen, pa->viewSpace(), l, target)) {
+                // link the element, or unlink it if already linked
                 l.anchor = pa->mover();
                 bool added = false;
                 {
                     std::lock_guard<std::mutex> lock(access_);
-                    // unlinked source stays where it is
-                    if (pa->active()) {
-                        for (auto &e : pa->links())
-                            if (e.sameElement(l))
-                                bake(pa, e);
-                    }
-                    added = pa->toggleLink(l);
+                    added = pa->findLink(l) == nullptr;
+                    if (added)
+                        pa->addLink(l);
                 }
+                if (!added)
+                    unlink(pa, l);
                 label = pa->name() + ": " + (added ? "Link " : "Unlink ") + target;
             }
         }
@@ -1082,10 +1080,10 @@ View::Cursor AutomatonRig::over (View *view, glm::vec2 screen)
                 ret.info += "Remove key point";
             else {
                 ret.info += a->name();
-                ret.info += a->paused() || a->pausing() ? "\n   (double clic to play)" : "\n   (double clic to pause)";
+                // one cycle is played (or played again), never paused (see doubleclic)
+                const bool play = !a->loop() || a->paused() || a->pausing();
+                ret.info += play ? "\n   (double clic to play)" : "\n   (double clic to pause)";
             }
-            // else
-            //
         }
     }
     return ret;

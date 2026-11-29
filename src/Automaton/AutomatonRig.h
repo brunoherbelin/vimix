@@ -108,13 +108,15 @@ public:
     View::Cursor drag (View *view, glm::vec2 screen);
     void release (View *view, glm::vec2 screen);
     void cancel ();
-    // double clic on the automaton grabbed: toggle play / pause
+    // double clic on the automaton grabbed: toggle play / pause (a shot is played again)
     void doubleclic ();
     inline bool grabbing () const { return grab_.bot != nullptr; }
     // mouse over (highlight grips)
     View::Cursor over (View *view, glm::vec2 screen);
 
-    // persistence of rest poses
+    // rest poses (saved): the rest pose, the last pose written (to detect changes made by
+    // others), frozen while grabbed by the user, influenced by automatons, and source
+    // composed in this frame (to commit)
     struct RestPose {
         AutomatonPose base;
         AutomatonPose written;
