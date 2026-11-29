@@ -30,6 +30,21 @@
 
 #include "TimerMetronomeWindow.h"
 
+///
+/// Tempo displayed to the closest tenth of BPM, e.g. "123" or "123.4"
+/// (as set by vimix-beat; NB: Link gives a tempo slightly off, e.g. 143.0001)
+///
+static std::string tempoString(double bpm)
+{
+    const long tenths = std::lround(bpm * 10.0);
+    char buf[32];
+    if (tenths % 10 == 0)
+        snprintf(buf, 32, "%ld", tenths / 10);
+    else
+        snprintf(buf, 32, "%.1f", double(tenths) / 10.0);
+    return std::string(buf);
+}
+
 
 
 TimerMetronomeWindow::TimerMetronomeWindow() : WorkspaceWindow("Timer")
@@ -152,7 +167,7 @@ void TimerMetronomeWindow::Render()
     const float margin = window->MenuBarHeight();
     const float h = 0.4f * ImGui::GetFrameHeight();
     const ImVec2 circle_top_left = window->Pos + ImVec2(margin + h, margin + h);
-    const ImVec2 circle_top_right = window->Pos + ImVec2(window->Size.y - margin - h, margin + h);
+    const ImVec2 circle_top_right = window->Pos + ImVec2(window->Size.y - margin - 2.f * h, margin + h);
     const ImVec2 circle_botom_right = window->Pos + ImVec2(window->Size.y - margin - h, window->Size.x - margin - h);
     const ImVec2 circle_center = window->Pos + (window->Size + ImVec2(margin, margin) )/ 2.f;
     const float circle_radius = (window->Size.y - 2.f * margin) / 2.f;
@@ -215,8 +230,8 @@ void TimerMetronomeWindow::Render()
         if (ImGui::IsItemHovered() || ImGui::IsItemActive() )  {
             ImGui::BeginTooltip();
             guint64 time_phase = GST_SECOND * (60.0 * q / t) ;
-            ImGui::Text("%d beats per phase\n= %s at %d BPM", (int) ceil(float_value),
-                        GstToolkit::time_to_string(time_phase, GstToolkit::TIME_STRING_READABLE).c_str(), (int) t);
+            ImGui::Text("%d beats per phase\n= %s at %s BPM", (int) ceil(float_value),
+                        GstToolkit::time_to_string(time_phase, GstToolkit::TIME_STRING_READABLE).c_str(), tempoString(t).c_str());
             ImGui::EndTooltip();
         }
 
@@ -226,12 +241,12 @@ void TimerMetronomeWindow::Render()
             ImGui::SetCursorScreenPos(circle_top_right);
             ImGuiToolkit::PushFont(ImGuiToolkit::FONT_BOLD);
             ImGui::PushStyleColor(ImGuiCol_Text, colorfg);
-            snprintf(text_buf, 24, "%d", (int) ceil(t) );
+            snprintf(text_buf, 24, "%s", tempoString(t).c_str() );
             ImGui::Text("%s", text_buf);
             ImGui::PopStyleColor();
             ImGui::PopFont();
             if (ImGui::IsItemHovered()){
-                snprintf(text_buf, 24, "%d BPM\n(set by peer)", (int) ceil(t));
+                snprintf(text_buf, 24, "%s BPM\n(set by peer)", tempoString(t).c_str());
                 ImGuiToolkit::ToolTip(text_buf);
             }
             // Pause icon
@@ -250,13 +265,13 @@ void TimerMetronomeWindow::Render()
             // Tempo
             ImGui::SetCursorScreenPos(circle_top_right);
             ImGuiToolkit::PushFont(ImGuiToolkit::FONT_BOLD);
-            snprintf(text_buf, 24, "%d", (int) ceil(t) );
+            snprintf(text_buf, 24, "%s", tempoString(t).c_str() );
             ImGui::Text("%s", text_buf);
             ImGui::PopFont();
             if (ImGui::IsItemClicked())
                 ImGui::OpenPopup("bpm_popup");
             else if (ImGui::IsItemHovered()){
-                snprintf(text_buf, 24, "%d BPM\n(clic to edit)", (int) ceil(t));
+                snprintf(text_buf, 24, "%s BPM\n(clic to edit)", tempoString(t).c_str());
                 ImGuiToolkit::ToolTip(text_buf);
             }
             if (ImGui::BeginPopup("bpm_popup", ImGuiWindowFlags_NoMove))
@@ -264,10 +279,11 @@ void TimerMetronomeWindow::Render()
                 ImGui::SetNextItemWidth(80);
                 ImGui::InputText("BPM", text_buf, 8, ImGuiInputTextFlags_CharsDecimal);
                 if (ImGui::IsItemDeactivatedAfterEdit()) {
-                    int t = 0;
-                    sscanf(text_buf, "%d", &t);
-                    t = CLAMP(t, 20, 2000);
-                    Metronome::manager().setTempo((double) t);
+                    // (to the closest tenth of BPM, as displayed)
+                    double t = 0.0;
+                    sscanf(text_buf, "%lf", &t);
+                    t = CLAMP(std::round(t * 10.0) / 10.0, 20.0, 2000.0);
+                    Metronome::manager().setTempo(t);
                     ImGui::CloseCurrentPopup();
                 }
 

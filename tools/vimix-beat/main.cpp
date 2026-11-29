@@ -57,7 +57,7 @@ struct Options {
     // --- detection engine
     std::string engine;             // --engine gst|aubio : 'gst' is the GStreamer bpmdetect element, 'aubio'
                                     //   is the default when compiled in (HAVE_AUBIO), otherwise 'gst'
-    int window = 20;                // --window SEC : analysis window; a tempo change must be seen in two
+    int window = 12;                // --window SEC : analysis window; a tempo change must be seen in two
                                     //   consecutive windows to be applied (gst: the detector restarts each window)
     int hop = 128;                  // --hop N : aubio hop size in samples (smaller: finer tempo resolution; aubio only)
 
@@ -179,6 +179,12 @@ static int select_device(const std::vector<AudioHandle> &handles, const std::str
 // Tempo filtering
 // ---------------------------------------------------------------------------
 
+// round to the closest half BPM
+static double round_half(double bpm)
+{
+    return std::round(bpm * 2.0) / 2.0;
+}
+
 class TempoFilter
 {
 public:
@@ -197,12 +203,14 @@ public:
     // Called with the estimate of each analysis window (0 if none).
     // The first estimate is applied at once; a change then requires two
     // consecutive windows to agree. Returns true when 'out' must be applied.
+    // Tempos are rounded to the closest half BPM (e.g. 123.5): the detection is not
+    // more precise than that, and a finer value would change at every estimate.
     bool update(double raw, double &out)
     {
         double bpm = fold(raw);
         if (bpm <= 0.0)
             return false;
-        bpm = std::round(bpm * 10.0) / 10.0;
+        bpm = round_half(bpm);
 
         if (current_ <= 0.0 || (pending_ > 0.0 && std::fabs(bpm - pending_) < 1.5 && std::fabs(bpm - current_) >= 0.5)) {
             current_ = out = bpm;
@@ -219,7 +227,7 @@ public:
     double force(double raw)
     {
         double bpm = fold(raw);
-        current_ = std::round(bpm * 10.0) / 10.0;
+        current_ = round_half(bpm);
         pending_ = 0.0;
         return current_;
     }
@@ -263,6 +271,12 @@ struct App {
     std::vector<std::chrono::microseconds> beats;  // beat times in the Link clock
     std::deque<double> phase_errors;               // in beats, in [-0.5, 0.5]
     bool latency_known = false;
+    // refinement of the tempo from the drift of the beat phase (see on_align)
+    std::chrono::microseconds drift_since{0};   // time of the phase correction where drift is measured from (0: none)
+    double drift_residual = 0.0;                // phase error left by that correction (beats)
+    double drift_beats = 0.0;                   // phase corrections applied since then (beats)
+    int drift_count = 0;                        // corrections of the same sign since then
+    bool drift_ahead = false;                   // direction of the corrections: Link ahead of the music
     // silence detection (streaming thread)
     double silent_s = 0.0;
     bool silence_fired = false;
@@ -292,6 +306,7 @@ static void set_link_tempo(App *app, double bpm)
     app->link->commitAppSessionState(state);
 #ifdef HAVE_AUBIO
     app->phase_errors.clear();   // measured against the previous tempo
+    app->drift_since = std::chrono::microseconds(0);   // drift measured with the previous tempo
 #endif
 }
 
@@ -481,6 +496,69 @@ static bool following_beat(const App *app)
     return c >= kConfidenceFloor && c >= std::min(0.95, kConfidenceRatio * app->opt.sensitivity) * app->conf_ref;
 }
 
+// Refine the tempo from repeated phase corrections (called after each correction).
+//
+// A constant offset of the beats (e.g. latency) is corrected once by on_align. If the
+// corrections keep coming, in the same direction, the beat grid of Link drifts from the
+// music: the tempo is not exactly right (the estimates are rounded to half a BPM, and are
+// limited by the resolution of the detector). The drift is measured from a correction to
+// the next ones: after Link went through E beats, it is ahead of the music by D beats
+// (the corrections applied in between, plus the error now, minus the error left by the
+// first one), so that the tempo of the music is tempo * (1 - D / E).
+// The tempo is changed after two corrections in the same direction, by at most
+// kMaxRefinement (larger differences are changes of tempo, handled by the detection),
+// to the closest tenth of BPM (the detection estimates are to the closest half BPM).
+static const double kMaxRefinement = 0.015;   // relative
+static const double kMinDriftSeconds = 6.0;
+
+static void refine_tempo(App *app, double err, std::chrono::microseconds now, double tempo)
+{
+    const double applied = 0.75 * err;   // correction applied (beats)
+
+    // same direction as the previous corrections: measure the drift
+    if (app->drift_since.count() > 0 && (err > 0.0) == app->drift_ahead) {
+        const double elapsed_s = double((now - app->drift_since).count()) / 1e6;
+        const double elapsed_beats = elapsed_s * tempo / 60.0;
+        const double drift = app->drift_beats + err - app->drift_residual;
+        ++app->drift_count;
+        if (app->opt.verbose)
+            g_print("beat drift: %+.1f ms in %.1f s (%d corrections)\n",
+                    drift * 60000.0 / tempo, elapsed_s, app->drift_count);
+
+        if (app->drift_count >= 2 && elapsed_s >= kMinDriftSeconds && elapsed_beats > 0.0) {
+            const double rel = std::min(std::max(drift / elapsed_beats, -kMaxRefinement), kMaxRefinement);
+            // to the closest tenth of BPM
+            const double refined = std::round(tempo * (1.0 - rel) * 10.0) / 10.0;
+            // too small to change the tempo: keep measuring (more precise over a longer time)
+            if (std::fabs(refined - tempo) < 0.05) {
+                app->drift_beats += applied;
+                return;
+            }
+            g_print("tempo: %.1f bpm (refined from the beat drift, was %.1f) (peers: %zu)\n",
+                    refined, tempo, app->link->numPeers());
+            fflush(stdout);
+            // NB: resets the measure of the drift
+            set_link_tempo(app, refined);
+            // the next drift is measured from now, with the new tempo
+            app->drift_since = now;
+            app->drift_residual = err - applied;
+            app->drift_beats = 0.0;
+            app->drift_count = 0;
+            app->drift_ahead = err > 0.0;
+            return;
+        }
+        app->drift_beats += applied;
+        return;
+    }
+
+    // first correction, or change of direction: measure the drift from this one
+    app->drift_since = now;
+    app->drift_residual = err - applied;
+    app->drift_beats = 0.0;
+    app->drift_count = 0;
+    app->drift_ahead = err > 0.0;
+}
+
 // Align the beat phase of Link on the beats of the music.
 //
 // requestBeatAtTime() cannot do this: with other peers (vimix) it only schedules
@@ -555,6 +633,7 @@ static gboolean on_align(gpointer data)
     if (!app->opt.dry_run) {
         state.forceBeatAtTime(beat_now - 0.75 * err, now, quantum);
         app->link->commitAppSessionState(state);
+        refine_tempo(app, err, now, state.tempo());
     }
     app->phase_errors.clear();   // measured with the previous grid
     return G_SOURCE_CONTINUE;
