@@ -3447,8 +3447,11 @@ void UserInterface::RenderHelp()
         ImGui::Text(IMGUI_TITLE_TIMER); ImGui::NextColumn();
         ImGui::Text ("Setup the metronome (Ableton Link) that is used to trigger actions, and keep track of time with a stopwatch.");
         ImGui::NextColumn();
+        ImGui::Text(IMGUI_TITLE_AUTOMATONS); ImGui::NextColumn();
+        ImGui::Text ("Insert and control kinetics that move sources in the views, in synchrony with the metronome.");
+        ImGui::NextColumn();
         ImGui::Text(ICON_FA_HAND_PAPER "  Input mapping"); ImGui::NextColumn();
-        ImGui::Text ("Map several user inputs (e.g. key press, OSC app, gamepad actions, metronome beats) to actions on sources.");
+        ImGui::Text ("Map several user inputs (e.g. key press, OSC app, gamepad actions, metronome beats) to actions on sources or kinetics.");
         ImGui::NextColumn();
         ImGui::Text(ICON_FA_CODE "  Shader"); ImGui::NextColumn();
         ImGui::Text ("Edit and compiles the GLSL code of custom shader sources and filters. Loads .glsl text files.");
@@ -3639,6 +3642,54 @@ void UserInterface::RenderHelp()
         ImGui::Text ("Applies a real-time GPU fragment shader defined by custom code in OpenGL Shading Language (GLSL). ");
         ImGuiToolkit::ButtonOpenUrl("About GLSL", "https://www.khronos.org/opengl/wiki/OpenGL_Shading_Language", ImVec2(ImGui::GetContentRegionAvail().x, 0));
         ImGuiToolkit::ButtonOpenUrl("Browse shadertoy.com", "https://www.shadertoy.com", ImVec2(ImGui::GetContentRegionAvail().x, 0));
+
+        ImGui::Columns(1);
+        ImGui::PopTextWrapPos();
+    }
+
+    if (ImGui::CollapsingHeader("Kinetics"))
+    {
+        ImGui::PushTextWrapPos(width_window );
+        ImGui::Text ("Kinetics move the sources as if you were moving them in the Mixing, Geometry and Layers views. "
+                     "Insert them from the menu of the " IMGUI_TITLE_AUTOMATONS " window ("
+                     SHORTCUT_AUTOMATONS "), in the current view.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+
+        ImGui::Columns(2, "kineticscolumn", false); // 4-ways, with border
+        ImGui::SetColumnWidth(0, width_column0);
+        ImGui::PushTextWrapPos(width_window );
+
+        ImGui::Text(ICON_FA_ARROWS_ALT_H "  Linear path"); ImGui::NextColumn();
+        ImGui::Text ("Moves back and forth on a line.");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_CIRCLE_NOTCH "  Circular path"); ImGui::NextColumn();
+        ImGui::Text ("Turns around an ellipse, clockwise or counter-clockwise.");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_BEZIER_CURVE " Free path"); ImGui::NextColumn();
+        ImGui::Text ("Moves back and forth on a smooth path passing through key points (edit the path in the view).");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_DOT_CIRCLE "  Radiant"); ImGui::NextColumn();
+        ImGui::Text ("A ring beats around a disk and pushes away all the sources it meets.");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_GRIP_LINES "  Rift"); ImGui::NextColumn();
+        ImGui::Text ("Two lines open and close, pushing away all the sources between them.");
+        ImGui::NextColumn();
+        ImGui::Separator();
+        ImGui::Text(ICON_FA_LINK "  Link"); ImGui::NextColumn();
+        ImGui::Text ("Drag the moving circle of a path onto a source to link it. Drag again to unlink. "
+                     "In the Geometry view, drag onto the handle of a source to resize, rotate, scale, crop, or reshape the source.");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_PLAY "  Play"); ImGui::NextColumn();
+        ImGui::Text ("Double-clic on a kinetic to play or pause it. Pause and play wait for the beat, so the motion stays in rhythm. "
+                     "A kinetic can loop or play one cycle only.");
+        ImGui::NextColumn();
+        ImGui::Text(ICON_FA_CLOCK "  Timing"); ImGui::NextColumn();
+        ImGui::Text ("Each kinetic has a cycle duration in beats of the Timer, a phase shift, and a shape of motion (linear, smooth, pulse). "
+                     "With phase lock, play continues in phase with the full cycle.");
+        ImGui::NextColumn();
+        ImGuiToolkit::Icon(ICON_VI_VIEWSPACE_ALL); ImGui::SameLine(0, IMGUI_SAME_LINE); ImGui::Text("  Scope"); ImGui::NextColumn();
+        ImGui::Text ("Kinetics act on the sources of their workspace; locked sources are not pushed by Radiant and Rift.");
 
         ImGui::Columns(1);
         ImGui::PopTextWrapPos();
