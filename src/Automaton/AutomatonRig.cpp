@@ -342,6 +342,10 @@ void AutomatonRig::remove (Automaton *a)
                     bake(pa, l);
         }
         automatons_.erase(it);
+        // the input mappings acting on this automaton are removed too
+        // (NB: not in clear(), which is used when loading, after the input mappings)
+        if (session_ != nullptr)
+            session_->inputCallbacks()->removeKinetic( a->id() );
         // NB: sources not influenced anymore are placed at rest by next update
         delete a;
     }

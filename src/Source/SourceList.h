@@ -1,6 +1,8 @@
 #ifndef SOURCELIST_H
 #define SOURCELIST_H
 
+#include <cstdint>
+#include <cstddef>
 #include <list>
 #include <set>
 #include <variant>
@@ -64,13 +66,30 @@ SourceLinkList getLinkList (const SourceList &list);
 void clearLinkList (SourceLinkList list);
 SourceList validateLinkList (const SourceLinkList &list);
 
-// utility type to target either a source or a batch
-struct Uninitialized {
-    bool operator==(const Uninitialized&) const { return true; }
+// Target of an action (see InputCallbacks): unset, the current source, a source,
+// a batch of sources, or a kinetic (automaton). Only identifiers are stored, never
+// pointers: a target is resolved in its session when used (see InputCallbacks.h)
+namespace target {
+struct Unset {
+    bool operator==(const Unset&) const { return true; }
 };
 struct Current {
     bool operator==(const Current&) const { return true; }
 };
-typedef std::variant<Uninitialized, Source *, size_t, Current> Target;
+struct Source {
+    uint64_t id;
+    bool operator==(const Source &o) const { return id == o.id; }
+};
+struct Batch {
+    size_t index;
+    bool operator==(const Batch &o) const { return index == o.index; }
+};
+struct Kinetic {
+    uint64_t id;
+    bool operator==(const Kinetic &o) const { return id == o.id; }
+};
+}
+typedef std::variant<target::Unset, target::Current, target::Source, target::Batch, target::Kinetic> Target;
+inline bool targetValid(const Target &t) { return !std::holds_alternative<target::Unset>(t); }
 
 #endif // SOURCELIST_H

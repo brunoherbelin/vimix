@@ -259,25 +259,25 @@ void SessionLoader::loadInputCallbacks(tinyxml2::XMLElement *inputsNode)
                 Target target;
                 uint64_t sid = 0;
                 uint64_t bid = 0;
+                uint64_t kid = 0;
                 if ( xmlCurrent_->QueryUnsigned64Attribute("id", &sid) != XML_NO_ATTRIBUTE ) {
-                    // find the source with the given id
-                    SourceList::iterator sit = session_->find(sid);
-                    if (sit != session_->end()) {
-                        // assign variant
-                        target = *sit;
-                    }
+                    // the source with the given id must exist
+                    if (session_->find(sid) != session_->end())
+                        target = target::Source{sid};
                 }
                 else if ( xmlCurrent_->QueryUnsigned64Attribute("batch", &bid) != XML_NO_ATTRIBUTE ) {
-                    // assign variant
-                    target = (size_t) bid;
+                    target = target::Batch{ (size_t) bid };
+                }
+                else if ( xmlCurrent_->QueryUnsigned64Attribute("kinetic", &kid) != XML_NO_ATTRIBUTE ) {
+                    // NB: kinetics are loaded after the input callbacks: cannot verify
+                    target = target::Kinetic{kid};
                 }
                 else if ( xmlCurrent_->BoolAttribute("current", false) ) {
-                    // assign variant
-                    target = Current{};
+                    target = target::Current{};
                 }
 
                 // if could identify the target
-                if (target.index() > 0) {
+                if ( targetValid(target) ) {
                     // what type is the callback ?
                     uint type = 0;
                     xmlCurrent_->QueryUnsignedAttribute("type", &type);

@@ -26,8 +26,75 @@
 #include "Source/SessionSource.h"
 #include "ControlManager.h"
 #include "Session.h"
+#include "Mixer.h"
+#include "Automaton/Automaton.h"
+#include "Automaton/AutomatonRig.h"
 
 #include "InputCallbacks.h"
+
+SourceList targetSources (const Target &t, Session *se)
+{
+    SourceList list;
+    if (se == nullptr)
+        return list;
+
+    // the source with the same id as the current source of the Mixer,
+    // only in the front session (ignored in a bundle or a session file)
+    if (std::holds_alternative<target::Current>(t)) {
+        Source *c = Mixer::manager().currentSource();
+        if ( se == Mixer::manager().liveSession() && c != nullptr ) {
+            SourceList::iterator cs = se->find( c->id() );
+            if ( cs != se->end() )
+                list.push_back( *cs );
+        }
+    }
+    // a source
+    else if (const target::Source *v = std::get_if<target::Source>(&t)) {
+        SourceList::iterator sit = se->find( v->id );
+        if ( sit != se->end() )
+            list.push_back( *sit );
+    }
+    // all sources of a batch
+    else if (const target::Batch *v = std::get_if<target::Batch>(&t)) {
+        list = se->getBatch( v->index );
+    }
+
+    return list;
+}
+
+Automaton *targetKinetic (const Target &t, Session *se)
+{
+    if (se != nullptr)
+        if (const target::Kinetic *v = std::get_if<target::Kinetic>(&t))
+            return se->automatons()->find( v->id );
+    return nullptr;
+}
+
+std::string targetLabel (const Target &t, Session *se)
+{
+    std::string label = "Select";
+
+    if (std::holds_alternative<target::Current>(t))
+        label = "Current source";
+    else if (const target::Source *v = std::get_if<target::Source>(&t)) {
+        SourceList sl = targetSources(t, se);
+        if (sl.empty())
+            label = "Missing source #" + std::to_string(v->id);
+        else
+            label = std::string(sl.front()->initials()) + " - " + sl.front()->name();
+    }
+    else if (const target::Batch *v = std::get_if<target::Batch>(&t))
+        label = std::string("Batch #") + std::to_string(v->index);
+    else if (const target::Kinetic *v = std::get_if<target::Kinetic>(&t)) {
+        Automaton *a = targetKinetic(t, se);
+        if (a == nullptr)
+            label = "Missing kinetic #" + std::to_string(v->id);
+        else
+            label = std::string(ICON_FA_ATOM " ") + a->name();
+    }
+
+    return label;
+}
 
 // any change anywhere invalidates the lists of nested actions of all sessions
 uint InputCallbacks::revision_ = 1;
@@ -49,6 +116,8 @@ void InputCallbacks::Assignment::clear()
     }
     // do not keep references: will be deleted when terminated
     instances_.clear();
+    // nothing to revert anymore on a kinetic
+    kinetic_reverse_ = KINETIC_NONE;
 }
 
 InputCallbacks::InputCallbacks(Session *parent) : session_(parent), nested_revision_(0)
@@ -178,25 +247,6 @@ void InputCallbacks::removeAll(uint input)
     }
 }
 
-void InputCallbacks::removeAll(Target target)
-{
-    // the actions changed
-    touch();
-
-    for (auto k = input_callbacks_.begin(); k != input_callbacks_.end();)
-    {
-        if ( k->second.target_ == target) {
-            if (k->second.model_)
-                delete k->second.model_;
-            k->second.clear();
-            k = input_callbacks_.erase(k);
-        }
-        else
-            ++k;
-    }
-}
-
-
 void InputCallbacks::clear()
 {
     // the actions changed
@@ -234,19 +284,18 @@ std::list<uint> InputCallbacks::inputsForSource( uint64_t sid )
     if (sid > 0 && !input_callbacks_.empty()) {
         // test all targets of the list of input callbacks
         for(const auto& [key, value] : input_callbacks_) {
-            if (Source * const* v = std::get_if<Source *>(&value.target_)) {
-                // v is a source
-                if (sid == (*v)->id())
-                    // v is the source we are looking for
+            if (const target::Source *v = std::get_if<target::Source>(&value.target_)) {
+                // v is the source we are looking for
+                if (sid == v->id)
                     inputs.push_back(key);
             }
-            else if ( const size_t* v = std::get_if<size_t>(&value.target_)) {
-                // v is a batch
-                SourceIdList::iterator it = std::find(session_->batch_[*v].begin(),
-                                    session_->batch_[*v].end(),sid);
-                if ( it != session_->batch_[*v].end())
-                    // v contains the source we are looking for
-                    inputs.push_back(key);
+            else if (const target::Batch *v = std::get_if<target::Batch>(&value.target_)) {
+                // v is a batch containing the source we are looking for
+                if ( v->index < session_->batch_.size() ) {
+                    const SourceIdList &b = session_->batch_[v->index];
+                    if ( std::find(b.begin(), b.end(), sid) != b.end() )
+                        inputs.push_back(key);
+                }
             }
         }
         // remove duplicates
@@ -343,22 +392,106 @@ void InputCallbacks::removeSource( uint64_t sid )
         // test all targets of the list of input callbacks
         for (auto k = input_callbacks_.begin(); k != input_callbacks_.end(); )
         {
-            if (Source * const* v = std::get_if<Source *>(&k->second.target_)) {
-                // v is a source
-                if ( sid == (*v)->id() ) {
-                    // v is the source we are looking to remove
-                    if (k->second.model_)
-                        delete k->second.model_;
-                    k->second.clear();
-                    k = input_callbacks_.erase(k);
-                }
-                else
-                    ++k;
+            const target::Source *v = std::get_if<target::Source>(&k->second.target_);
+            // v is the source we are looking to remove
+            if ( v != nullptr && sid == v->id ) {
+                if (k->second.model_)
+                    delete k->second.model_;
+                k->second.clear();
+                k = input_callbacks_.erase(k);
             }
             else
                 ++k;
         }
     }
+}
+
+void InputCallbacks::removeBatch( size_t index )
+{
+    // the actions changed
+    touch();
+
+    for (auto k = input_callbacks_.begin(); k != input_callbacks_.end(); )
+    {
+        target::Batch *v = std::get_if<target::Batch>(&k->second.target_);
+        // the batch removed
+        if ( v != nullptr && v->index == index ) {
+            if (k->second.model_)
+                delete k->second.model_;
+            k->second.clear();
+            k = input_callbacks_.erase(k);
+        }
+        else {
+            // the batches after the one removed move down by one
+            if ( v != nullptr && v->index > index )
+                v->index--;
+            ++k;
+        }
+    }
+}
+
+void InputCallbacks::removeKinetic( uint64_t id )
+{
+    // the actions changed
+    touch();
+
+    for (auto k = input_callbacks_.begin(); k != input_callbacks_.end(); )
+    {
+        const target::Kinetic *v = std::get_if<target::Kinetic>(&k->second.target_);
+        if ( v != nullptr && v->id == id ) {
+            if (k->second.model_)
+                delete k->second.model_;
+            k->second.clear();
+            k = input_callbacks_.erase(k);
+        }
+        else
+            ++k;
+    }
+}
+
+bool InputCallbacks::kineticAccepts( const SourceCallback *callback )
+{
+    return callback != nullptr && ( callback->type() == SourceCallback::CALLBACK_PLAY ||
+                                    callback->type() == SourceCallback::CALLBACK_REPLAY );
+}
+
+int InputCallbacks::kineticCall( Automaton *a, const SourceCallback *callback, double beats )
+{
+    int reverse = KINETIC_NONE;
+    if ( a == nullptr || callback == nullptr )
+        return reverse;
+
+    if ( const Play *p = dynamic_cast<const Play *>(callback) ) {
+        // state before the action (stopped, or about to stop)
+        const bool stopped = a->paused() || a->pausing();
+        // remember it, to revert
+        if ( p->bidirectional() )
+            reverse = stopped ? KINETIC_PAUSED : KINETIC_PLAYING;
+        // Play a single cycle (not looping), as the Play button of AutomatonControlWindow:
+        // stopped → play; playing → play again from the start (so the play can be
+        // triggered repeatedly); waiting to start → nothing
+        if ( p->value() && !a->loop() ) {
+            if ( !stopped && !a->resuming() )
+                a->restart( beats );
+            else if ( stopped )
+                a->setPaused( false );
+        }
+        // play or pause (at the next possible beat, see Automaton::setPaused)
+        else
+            a->setPaused( !p->value() );
+    }
+    else if ( dynamic_cast<const RePlay *>(callback) != nullptr ) {
+        // restart the cycle (or play again the shot from the start)
+        a->restart( beats );
+    }
+
+    return reverse;
+}
+
+void InputCallbacks::kineticRevert( Automaton *a, int reverse )
+{
+    if ( a != nullptr && reverse != KINETIC_NONE )
+        a->setPaused( reverse == KINETIC_PAUSED );
 }
 
 InputCallbacks::Map InputCallbacks::copyMap() const
@@ -382,28 +515,26 @@ void InputCallbacks::import(InputCallbacks::Map &callbacks)
     touch();
 
     // NB: this takes ownership of the callback models given in the map (typically
-    // obtained from copyMap), either by giving them to a source of this session,
+    // obtained from copyMap), either by giving them to a target of this session,
     // or by deleting them. The map is emptied and owns nothing on return.
     for (auto k = callbacks.begin();
               k != callbacks.end(); ++k)
     {
         bool assigned = false;
 
+        // (only the targets which exist in this session can be kept)
         if (k->second.model_ != nullptr) {
-            if (Source * const* v = std::get_if<Source *>(&k->second.target_)) {
-                // v is a source
-                // if the source exists in this session
-                SourceList::iterator sit = std::find_if(session_->sources_.begin(), session_->sources_.end(), Source::hasId( (*v)->id() ));;
-                if ( sit != session_->sources_.end()) {
-                    // assign callback to this source (which takes ownership of the model)
-                    assign( k->first, *v, k->second.model_ );
-                    assigned = true;
-                }
+            const Target &t = k->second.target_;
+            if ( (std::holds_alternative<target::Source>(t) && !targetSources(t, session_).empty())
+                 || targetKinetic(t, session_) != nullptr ) {
+                // assign callback to this target (which takes ownership of the model)
+                assign( k->first, t, k->second.model_ );
+                assigned = true;
             }
         }
 
-        // the model could not be given to a source of this session (e.g. the target is
-        // not a source, or the source was not imported): delete it to avoid a leak
+        // the model could not be given to a target of this session (e.g. the target is
+        // a batch, or the source was not imported): delete it to avoid a leak
         if (!assigned && k->second.model_ != nullptr)
             delete k->second.model_;
 

@@ -47,6 +47,9 @@
 #include "Toolkit/GstToolkit.h"
 #include "Metronome.h"
 #include "Player/MediaPlayer.h"
+#include "InputCallbacks.h"
+#include "Automaton/Automaton.h"
+#include "Automaton/AutomatonRig.h"
 
 #include "InputMappingWindow.h"
 
@@ -104,7 +107,7 @@ static const char* callback_names[25] = { "Select",
                                    ICON_FA_PLAY_CIRCLE "  Fast forward",
                                    ICON_FA_PLAY_CIRCLE "  Seek",
                                    ICON_FA_PLAY_CIRCLE "  Flag",
-                                   "  None",
+                                   ICON_FA_PLAY_CIRCLE "  Restart",
                                    "  None",
                                    "  None",
                                    "  None",
@@ -125,53 +128,43 @@ static const char *callbackName(uint type)
 }
 
 ///
-/// Label of a Target variant : a Source, a Batch, or the current source
-///
-static std::string targetLabel(const Target &target)
-{
-    std::string label = "Select";
-
-    if (target.index() > 0) {
-        if (Source * const* v = std::get_if<Source *>(&target))
-            label = std::string((*v)->initials()) + " - " + (*v)->name();
-        else if ( const size_t* v = std::get_if<size_t>(&target))
-            label = std::string("Batch #") + std::to_string(*v);
-        else
-            label = "Current source";
-    }
-
-    return label;
-}
-
-///
-/// Draw a combo box listing all sources and all batch of the current session
-/// Returns a Target variant : non-assigned by default (std::monostate), or a Source, or a Batch
-/// If current element is indicated, it is displayed first
+/// Draw a combo box listing the current source, all sources, all batch and all kinetics of
+/// the current session. Returns a Target variant : target::Unset if nothing selected
 ///
 Target InputMappingWindow::ComboSelectTarget(const Target &current)
 {
     Target selected;
+    Session *ses = Mixer::manager().session();
 
     // depending on variant, fill the label of combo
-    std::string label = targetLabel(current);
+    std::string label = targetLabel(current, ses);
 
     if (ImGui::BeginCombo("##ComboSelectSource", label.c_str()) )
     {
-        if (ImGui::Selectable( "Current source" )) {
-            selected = Current{};
+        if (ImGui::Selectable( ICON_FA_MOUSE_POINTER "  Current source" )) {
+            selected = target::Current{};
         }
-        Session *ses = Mixer::manager().session();
         for (auto sit = ses->begin(); sit != ses->end(); ++sit) {
             label = std::string((*sit)->initials()) + " - " + (*sit)->name();
             if (ImGui::Selectable( label.c_str() )) {
-                selected = *sit;
+                selected = target::Source{ (*sit)->id() };
             }
         }
         for (size_t b = 0; b < ses->numBatch(); ++b){
-            label = std::string("Batch #") + std::to_string(b);
+            label = std::string(ICON_FA_CHECK_CIRCLE " Batch #") + std::to_string(b);
             if (ImGui::Selectable( label.c_str() )) {
-                selected = b;
+                selected = target::Batch{ b };
             }
+        }
+        AutomatonRig *rig = ses->automatons();
+        for (auto ait = rig->begin(); ait != rig->end(); ++ait) {
+            // (push id: names of kinetics are not unique)
+            ImGui::PushID( (void*) *ait );
+            label = std::string(ICON_FA_ATOM "  ") + (*ait)->name();
+            if (ImGui::Selectable( label.c_str() )) {
+                selected = target::Kinetic{ (*ait)->id() };
+            }
+            ImGui::PopID();
         }
 
         ImGui::EndCombo();
@@ -180,9 +173,49 @@ Target InputMappingWindow::ComboSelectTarget(const Target &current)
     return selected;
 }
 
-uint InputMappingWindow::ComboSelectCallback(uint current, bool imageprocessing, bool ismediaplayer)
+///
+/// Properties of a target, to decide which callbacks are possible on it
+///
+struct TargetKind
 {
+    bool imageprocessing = false;
+    bool mediaplayer = false;
+    bool kinetic = false;
+    TargetKind(const Target &t, Session *se) {
+        kinetic = std::holds_alternative<target::Kinetic>(t);
+        if (std::holds_alternative<target::Source>(t)) {
+            SourceList sl = targetSources(t, se);
+            if (!sl.empty()) {
+                imageprocessing = sl.front()->imageProcessingEnabled();
+                mediaplayer = dynamic_cast<MediaSource*>(sl.front()) != nullptr;
+            }
+        }
+    }
+};
+
+uint InputMappingWindow::ComboSelectCallback(uint current, bool imageprocessing, bool ismediaplayer, bool kinetic)
+{
+    // a kinetic can only play, pause or restart
+    if (kinetic) {
+        if (current != 0 && current != SourceCallback::CALLBACK_PLAY && current != SourceCallback::CALLBACK_REPLAY)
+            return SourceCallback::CALLBACK_INVALID;
+
+        uint selected = 0;
+        if (ImGui::BeginCombo("##ComboSelectCallback", callbackName(current)) ) {
+            for (uint i : { SourceCallback::CALLBACK_PLAY, SourceCallback::CALLBACK_REPLAY }) {
+                if ( ImGui::Selectable( callback_names[i]) )
+                    selected = i;
+            }
+            ImGui::EndCombo();
+        }
+        return selected;
+    }
+
     if (!ismediaplayer && current > SourceCallback::CALLBACK_PLAY && current <= SourceCallback::CALLBACK_FLAG)
+        return SourceCallback::CALLBACK_INVALID;
+
+    // (restart is only for kinetics)
+    if (current == SourceCallback::CALLBACK_REPLAY)
         return SourceCallback::CALLBACK_INVALID;
 
     if (!imageprocessing && current >= SourceCallback::CALLBACK_GAMMA)
@@ -218,10 +251,14 @@ struct ClosestIndex
 };
 
 void testButton(SourceCallback *callback, const Target &target,
-    const std::string& tooltip, int i, int j)
+    const std::string& tooltip, int i, int j, Session *se = nullptr)
 {
     if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", tooltip.c_str());
+
+    // by default, the target is in the current session
+    if (se == nullptr)
+        se = Mixer::manager().session();
 
     // Define the triplet type
     using SourceCallbackTriplet = std::tuple<Source*, SourceCallback*, SourceCallback*>;
@@ -229,31 +266,34 @@ void testButton(SourceCallback *callback, const Target &target,
     // Create a list of triplets to contain list of source and their callbacks
     static std::list<SourceCallbackTriplet> triplets;
 
+    // kinetic being tested, and its state to revert
+    static Session *kinetic_session = nullptr;
+    static uint64_t kinetic_id = 0;
+    static int kinetic_reverse = InputCallbacks::KINETIC_NONE;
+
     ImGuiToolkit::IconButton(i, j, "Press to test");
     if (ImGui::IsItemActivated())
     {
         triplets.clear();
-        // prepare all triplets depending on target type
-        if (Source * const * v= std::get_if<Source *>(&target)) {
-            if (*v != nullptr) {
+        kinetic_reverse = InputCallbacks::KINETIC_NONE;
+
+        // case of a kinetic target: act on it directly
+        if (Automaton *a = targetKinetic(target, se)) {
+            se->automatons()->lock();
+            kinetic_reverse = InputCallbacks::kineticCall(a, callback, Metronome::manager().beats());
+            se->automatons()->unlock();
+            kinetic_session = se;
+            kinetic_id = a->id();
+        }
+        // prepare all triplets for the sources of the target
+        else {
+            SourceList sl = targetSources(target, se);
+            for (Source *s : sl) {
                 SourceCallback *fwd = callback->clone();
                 SourceCallback *bwd = nullptr;
                 if (callback->bidirectional())
-                    bwd = callback->reverse(*v);
-                triplets.push_back( std::make_tuple(*v, fwd, bwd) );
-            }
-        }
-        else if ( const size_t* v = std::get_if<size_t>(&target)) {
-            SourceList sl = Mixer::manager().session()->getBatch(*v);
-            for (auto sid = sl.begin(); sid != sl.end(); ++sid){
-                SourceList::const_iterator sit = Mixer::manager().session()->find(*sid);
-                if ( sit != Mixer::manager().session()->end()) {
-                    SourceCallback *fwd = callback->clone();
-                    SourceCallback *bwd = nullptr;
-                    if (callback->bidirectional())
-                        bwd = callback->reverse(*sit);
-                    triplets.push_back( std::make_tuple(*sit, fwd, bwd) );
-                }
+                    bwd = callback->reverse(s);
+                triplets.push_back( std::make_tuple(s, fwd, bwd) );
             }
         }
         // apply all forwards callbacks
@@ -262,7 +302,16 @@ void testButton(SourceCallback *callback, const Target &target,
         }
 
     }
-    if (ImGui::IsItemDeactivated() && !triplets.empty() ){
+    if (ImGui::IsItemDeactivated()) {
+        // revert the kinetic (if it still exists)
+        if (kinetic_reverse != InputCallbacks::KINETIC_NONE) {
+            if (Automaton *a = targetKinetic(target::Kinetic{kinetic_id}, kinetic_session)) {
+                kinetic_session->automatons()->lock();
+                InputCallbacks::kineticRevert(a, kinetic_reverse);
+                kinetic_session->automatons()->unlock();
+            }
+            kinetic_reverse = InputCallbacks::KINETIC_NONE;
+        }
         // revert all callbacks
         for (const auto& [src, fwd, bwd] : triplets) {
             if ( bwd != nullptr )
@@ -337,39 +386,28 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         if (ImGuiToolkit::IconMultistate(speed_icon, &speed_index, speed_tooltip ))
             edited->setDuration(speed_values[speed_index]);
 
-        if (target.index() > 0) {
-            // 1. Case of variant as Source pointer
-            if (Source * const* v = std::get_if<Source *>(&target)) {
+        if (std::holds_alternative<target::Source>(target) || std::holds_alternative<target::Batch>(target)) {
+            SourceList sl = targetSources(target, Mixer::manager().session());
+            // 1. Case of target as a Source
+            if (std::holds_alternative<target::Source>(target)) {
                 // Button to capture the source current geometry
                 ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
-                if (ImGui::Button("Capture", ImVec2(right_align, 0))) {
-                    edited->setTarget( (*v)->group(View::GEOMETRY) );
+                if (ImGui::Button("Capture", ImVec2(right_align, 0)) && !sl.empty()) {
+                    edited->setTarget( sl.front()->group(View::GEOMETRY) );
                 }
             }
-            // 2. Case of variant as index of batch
-            else if ( const size_t* v = std::get_if<size_t>(&target)) {
-
-                std::vector<SourceIdList> _batch = Mixer::manager().session()->getAllBatch();
-
-                std::string label = "Capture";
+            // 2. Case of target as a batch
+            else {
                 // Combo box to set which source to capture
-                if (ImGui::BeginCombo("##ComboSelectGeometryCapture", label.c_str()) )
+                if (ImGui::BeginCombo("##ComboSelectGeometryCapture", "Capture") )
                 {
-                    if ( *v < _batch.size() )
-                    {
-                        for (auto sid = _batch[*v].begin(); sid != _batch[*v].end(); ++sid){
-                            SourceList::iterator sit = Mixer::manager().session()->find(*sid);
-                            if ( sit != Mixer::manager().session()->end() ) {
-
-                                label = std::string((*sit)->initials()) + " - " + (*sit)->name();
-                                // C to capture the source current geometry
-                                if (ImGui::Selectable( label.c_str() )) {
-                                    edited->setTarget( (*sit)->group(View::GEOMETRY) );
-                                }
-                            }
+                    for (Source *s : sl) {
+                        std::string label = std::string(s->initials()) + " - " + s->name();
+                        // C to capture the source current geometry
+                        if (ImGui::Selectable( label.c_str() )) {
+                            edited->setTarget( s->group(View::GEOMETRY) );
                         }
                     }
-
                     ImGui::EndCombo();
                 }
             }
@@ -468,7 +506,18 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         if (ImGui::SliderInt("##CALLBACK_PLAY", &val, 0, 1, "Pause  |   Play "))
             edited->setValue(val>0);
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
-        testButton(edited, target, "Play or pause the source.", ICON_VI_PLAY);
+        testButton(edited, target, std::holds_alternative<target::Kinetic>(target) ? "Play or pause the kinetic."
+                                                                                     : "Play or pause the source.", ICON_VI_PLAY);
+    }
+        break;
+
+    case SourceCallback::CALLBACK_REPLAY:
+    {
+        ImGuiToolkit::Indication(press_tooltip[0], ICON_VI_KEY_PRESS);
+        ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
+        ImGuiToolkit::ButtonDisabled( "Restart", ImVec2(right_align, 0) );
+        ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
+        testButton(callback, target, "Restart the cycle of the kinetic at the next beat,\nor play again a single cycle.", ICON_VI_PLAY);
     }
         break;
 
@@ -528,8 +577,9 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
 
         guint64 duration = GST_SECOND * 1000;
-        if (Source * const* v = std::get_if<Source *>(&target)) {
-            MediaSource *ms = dynamic_cast<MediaSource*>(*v);
+        if (std::holds_alternative<target::Source>(target)) {
+            SourceList sl = targetSources(target, Mixer::manager().session());
+            MediaSource *ms = sl.empty() ? nullptr : dynamic_cast<MediaSource*>(sl.front());
             if (ms)
                 duration = ms->mediaplayer()->timeline()->duration();
         }
@@ -554,8 +604,9 @@ void InputMappingWindow::SliderParametersCallback(SourceCallback *callback, cons
         ImGui::SameLine(0, IMGUI_SAME_LINE / 2);
 
         int max = -1;
-        if (Source * const* v = std::get_if<Source *>(&target)) {
-            MediaSource *ms = dynamic_cast<MediaSource*>(*v);
+        if (std::holds_alternative<target::Source>(target)) {
+            SourceList sl = targetSources(target, Mixer::manager().session());
+            MediaSource *ms = sl.empty() ? nullptr : dynamic_cast<MediaSource*>(sl.front());
             if (ms)
                 max = ms->mediaplayer()->timeline()->numFlags() - 1;
         }
@@ -909,6 +960,7 @@ std::list< std::pair<int, int> > callbackIcons(SourceCallback *callback)
 
         // key press only
         case SourceCallback::CALLBACK_FLAG:
+        case SourceCallback::CALLBACK_REPLAY:
             icons.push_back( {ICON_VI_KEY_PRESS } );
             break;
 
@@ -1695,7 +1747,7 @@ void InputMappingWindow::Render()
                     ImGuiToolkit::Indication("This action is mapped inside a bundle and cannot be modified here",ICON_FA_LOCK);
 
                     // label of the target and value of the action
-                    const std::string label = targetLabel( nit->target );
+                    const std::string label = targetLabel( nit->target, nit->session );
                     const std::string value = callbackValueString( nit->callback );
 
                     // where it is, and on what
@@ -1724,7 +1776,7 @@ void InputMappingWindow::Render()
 
                     // Test button: apply this callback to its target
                     ImGui::SameLine(0, IMGUI_SAME_LINE / 2.f);
-                    if (std::holds_alternative<Current>(nit->target)) {
+                    if (std::holds_alternative<target::Current>(nit->target)) {
                         ImGuiToolkit::Indication("Unavailable in this context",ICON_FA_BAN);
                     }
                     else {
@@ -1732,7 +1784,7 @@ void InputMappingWindow::Render()
                                                                                         callbackName( nit->callback->type() ),
                                                                                         label.c_str(),
                                                                                         value.c_str());
-                        testButton( nit->callback, nit->target, text_buf, ICON_VI_EXECUTE );
+                        testButton( nit->callback, nit->target, text_buf, ICON_VI_EXECUTE, nit->session );
                     }
                     ImGui::PopID();
                 }
@@ -1763,7 +1815,7 @@ void InputMappingWindow::Render()
                     ImGui::SetNextItemWidth(w);
                     Target selected_target = ComboSelectTarget(target);
                     // if the selected target variant was filled with a value
-                    if (selected_target.index() > 0) {
+                    if (targetValid(selected_target)) {
                         // reassign the callback to newly selected source
                         S->inputCallbacks()->assign(current_input_, selected_target, callback);
                         // reload
@@ -1771,20 +1823,13 @@ void InputMappingWindow::Render()
                         break;
                     }
 
-                    // check if target is a Source with image processing enabled
-                    bool ismediaplayer = false;
-                    bool withimageprocessing = false;
-                    if ( target.index() == 1 ) {
-                        if (Source * const* v = std::get_if<Source *>(&target)) {
-                            withimageprocessing = (*v)->imageProcessingEnabled();
-                            ismediaplayer = dynamic_cast<MediaSource*>(*v) != nullptr;
-                        }
-                    }
+                    // which reactions are possible on this target
+                    TargetKind kind(target, S);
 
                     // Select Reaction
                     ImGui::SameLine(0, IMGUI_SAME_LINE);
                     ImGui::SetNextItemWidth(w);
-                    uint type = ComboSelectCallback( callback->type(), withimageprocessing, ismediaplayer );
+                    uint type = ComboSelectCallback( callback->type(), kind.imageprocessing, kind.mediaplayer, kind.kinetic );
                     if (type == SourceCallback::CALLBACK_INVALID) {
                         // remove previous callback
                         S->inputCallbacks()->remove(callback);
@@ -1827,7 +1872,7 @@ void InputMappingWindow::Render()
             // step 1 : press '+'
             if (temp_new_input) {
                 if (ImGuiToolkit::IconButton(ICON_FA_TIMES, "Cancel") ){
-                    temp_new_target = Uninitialized{};
+                    temp_new_target = target::Unset{};
                     temp_new_callback = 0;
                     temp_new_input = false;
                 }
@@ -1845,31 +1890,24 @@ void InputMappingWindow::Render()
 
                 Target selected_target = ComboSelectTarget(temp_new_target);
                 // if the selected target variant was filled with a value
-                if (selected_target.index() > 0) {
+                if (targetValid(selected_target)) {
                     temp_new_target = selected_target;
                     temp_new_callback = 0;
                 }
                 // possible new target
-                if (temp_new_target.index() > 0) {
-                    // check if target is a Source with image processing enabled
-                    bool mediaplayer = false;
-                    bool withimageprocessing = false;
-                    if ( temp_new_target.index() == 1 ) {
-                        if (Source * const* v = std::get_if<Source *>(&temp_new_target)) {
-                            withimageprocessing = (*v)->imageProcessingEnabled();
-                            mediaplayer = dynamic_cast<MediaSource*>(*v) != nullptr;
-                        }
-                    }
+                if (targetValid(temp_new_target)) {
+                    // which reactions are possible on this target
+                    TargetKind kind(temp_new_target, S);
                     // step 3: Get input for callback type
                     ImGui::SameLine(0, IMGUI_SAME_LINE);
                     ImGui::SetNextItemWidth(w);
-                    temp_new_callback = ComboSelectCallback( temp_new_callback, withimageprocessing, mediaplayer );
+                    temp_new_callback = ComboSelectCallback( temp_new_callback, kind.imageprocessing, kind.mediaplayer, kind.kinetic );
                     // user selected a callback type
                     if (temp_new_callback > 0 && temp_new_callback != SourceCallback::CALLBACK_INVALID) {
                         // step 4 : create new callback and add it to source
                         S->inputCallbacks()->assign(current_input_, temp_new_target, SourceCallback::create((SourceCallback::CallbackType)temp_new_callback) );
                         // done
-                        temp_new_target = Uninitialized{};
+                        temp_new_target = target::Unset{};
                         temp_new_callback = 0;
                         temp_new_input = false;
                     }
@@ -1986,7 +2024,7 @@ void InputMappingWindow::RenderAllInputs(Session *S)
 
             ImGuiToolkit::Indication("This action is mapped inside a bundle and cannot be modified here",ICON_FA_LOCK);
 
-            const std::string label = targetLabel( nit->target );
+            const std::string label = targetLabel( nit->target, nit->session );
             const std::string value = callbackValueString( nit->callback );
 
             // where it is, and on what
@@ -2014,13 +2052,13 @@ void InputMappingWindow::RenderAllInputs(Session *S)
 
             // Test button: apply this callback to its target
             ImGui::SameLine(0, IMGUI_SAME_LINE / 2.f);
-            if (std::holds_alternative<Current>(nit->target)) {
+            if (std::holds_alternative<target::Current>(nit->target)) {
                 ImGuiToolkit::Indication("Unavailable in this context",ICON_FA_BAN);
             }
             else {
                 ImFormatString(text_buf, IM_ARRAYSIZE(text_buf), "Set %s of  '%s'  to %s",
                                callbackName( nit->callback->type() ), label.c_str(), value.c_str());
-                testButton( nit->callback, nit->target, text_buf, ICON_VI_EXECUTE );
+                testButton( nit->callback, nit->target, text_buf, ICON_VI_EXECUTE, nit->session );
             }
             ImGui::PopID();
         }
@@ -2038,7 +2076,7 @@ void InputMappingWindow::RenderAllInputs(Session *S)
             // Select Target
             ImGui::SetNextItemWidth(w);
             Target selected_target = ComboSelectTarget(target);
-            if (selected_target.index() > 0) {
+            if (targetValid(selected_target)) {
                 // reassign the callback to newly selected source
                 S->inputCallbacks()->assign(input, selected_target, callback);
                 modified = true;
@@ -2046,18 +2084,13 @@ void InputMappingWindow::RenderAllInputs(Session *S)
                 break;
             }
 
-            // check if target is a Source with image processing enabled
-            bool ismediaplayer = false;
-            bool withimageprocessing = false;
-            if (Source * const* v = std::get_if<Source *>(&target)) {
-                withimageprocessing = (*v)->imageProcessingEnabled();
-                ismediaplayer = dynamic_cast<MediaSource*>(*v) != nullptr;
-            }
+            // which reactions are possible on this target
+            TargetKind kind(target, S);
 
             // Select Reaction
             ImGui::SameLine(0, IMGUI_SAME_LINE);
             ImGui::SetNextItemWidth(w);
-            uint type = ComboSelectCallback( callback->type(), withimageprocessing, ismediaplayer );
+            uint type = ComboSelectCallback( callback->type(), kind.imageprocessing, kind.mediaplayer, kind.kinetic );
             if (type == SourceCallback::CALLBACK_INVALID) {
                 // reaction not supported by target: show it, but cannot remove it here
                 ImGuiToolkit::ButtonDisabled( callbackName( callback->type() ), ImVec2(w, 0) );

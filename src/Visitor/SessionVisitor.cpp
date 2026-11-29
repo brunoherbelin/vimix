@@ -249,17 +249,18 @@ XMLElement * SessionVisitor::saveInputCallbacks(tinyxml2::XMLDocument *doc, Sess
                     // create node for this callback
                     XMLElement *cbNode = doc->NewElement("Callback");
                     cbNode->SetAttribute("input", *i);
-                    // 1. Case of variant as Source pointer
-                    if (Source * const* v = std::get_if<Source *>(&kit->first)) {
-                        cbNode->SetAttribute("id", (*v)->id());
-                    }
-                    // 2. Case of variant as index of batch
-                    else if ( const size_t* v = std::get_if<size_t>(&kit->first)) {
-                        cbNode->SetAttribute("batch", (uint64_t) *v);
-                    }
-                    else {
+                    // attribute for each type of target
+                    if (const target::Source *v = std::get_if<target::Source>(&kit->first))
+                        cbNode->SetAttribute("id", v->id);
+                    else if (const target::Batch *v = std::get_if<target::Batch>(&kit->first))
+                        cbNode->SetAttribute("batch", (uint64_t) v->index);
+                    else if (const target::Kinetic *v = std::get_if<target::Kinetic>(&kit->first))
+                        cbNode->SetAttribute("kinetic", v->id);
+                    else if (std::holds_alternative<target::Current>(kit->first))
                         cbNode->SetAttribute("current", true);
-                    }
+                    // (no target: not saved)
+                    else
+                        continue;
                     inputsNode->InsertEndChild(cbNode);
                     // launch visitor to complete attributes
                     SessionVisitor sv(doc, cbNode);

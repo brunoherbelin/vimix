@@ -18,7 +18,7 @@ class InputMappingWindow : public WorkspaceWindow
     bool show_all_inputs_;
 
     Target ComboSelectTarget(const Target &current);
-    uint ComboSelectCallback(uint current, bool imageprocessing, bool mediaplayer);
+    uint ComboSelectCallback(uint current, bool imageprocessing, bool mediaplayer, bool kinetic = false);
     void SliderParametersCallback(SourceCallback *callback, const Target &target);
     void RenderAllInputs(Session *S);
 

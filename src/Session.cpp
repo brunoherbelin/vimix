@@ -189,7 +189,7 @@ void Session::update(float dt)
 
         // get the callback model for each input
         // if the model is valid and the target variant was filled
-        if ( k->second.model_ != nullptr && k->second.target_.index() > 0) {
+        if ( k->second.model_ != nullptr && targetValid(k->second.target_) ) {
 
             // if the value referenced as pressed changed state
             if ( input_active != k->second.active_ ) {
@@ -197,20 +197,19 @@ void Session::update(float dt)
                 // ON PRESS
                 if (input_active) {
 
-                    // Add callback to the target(s)
-
-                    // 3. Case of variant as Current source of the Mixer front session only.
-                    // Ignored in any other session (bundle, session file)
-                    if (std::holds_alternative<Current>(k->second.target_)) {
-                        // (the source with the same id as the current source of the Mixer)
-                        Source *s = nullptr;
-                        Source *c = Mixer::manager().currentSource();
-                        if ( this == Mixer::manager().liveSession() && c != nullptr ) {
-                            SourceList::iterator cs = find( c->id() );
-                            if ( cs != sources_.end() )
-                                s = *cs;
-                        }
-                        if ( s != nullptr ) {
+                    // 1. Case of target as a kinetic: act on the automaton directly
+                    // (it waits for the beat on its own: no delay)
+                    if (Automaton *a = targetKinetic(k->second.target_, this)) {
+                        automatons_->lock();
+                        k->second.kinetic_reverse_ = InputCallbacks::kineticCall(a, k->second.model_,
+                                                                                 Metronome::manager().beats());
+                        automatons_->unlock();
+                    }
+                    // 2. Case of target as sources (a source, a batch, or the current source)
+                    else {
+                        // Add callback to all sources of the target
+                        SourceList targets = targetSources(k->second.target_, this);
+                        for (Source *s : targets) {
                             // generate a new callback from the model
                             SourceCallback *forward = k->second.model_->clone();
                             // apply value multiplyer from input
@@ -223,50 +222,6 @@ void Session::update(float dt)
                             SourceCallback *backward = forward->reverse(s);
                             // remember instances
                             k->second.instances_[s->id()] = {forward, backward};
-                        }
-                    }
-                    // 1. Case of variant as Source pointer
-                    else if (Source * const* v = std::get_if<Source *>(&k->second.target_)) {
-                        // verify variant value
-                        if ( *v != nullptr ) {
-                            // generate a new callback from the model
-                            SourceCallback *forward = k->second.model_->clone();
-                            // apply value multiplyer from input
-                            forward->multiply( Control::manager().inputValue(k->first) );
-                            // add delay
-                            forward->delay( Metronome::manager().timeToSync( input_callbacks_.synchrony(k->first) ) );
-                            // add callback to source
-                            (*v)->call( forward );
-                            // get the reverse of the callback (can be null)
-                            SourceCallback *backward = forward->reverse(*v);;
-                            // remember instances
-                            k->second.instances_[(*v)->id()] = {forward, backward};
-
-                        }
-                    }
-                    // 2. Case of variant as index of batch
-                    else if ( const size_t* v = std::get_if<size_t>(&k->second.target_)) {
-                        // verify variant value
-                        if ( *v < batch_.size() )
-                        {
-                            // loop over all sources in Batch
-                            for (auto sid = batch_[*v].begin(); sid != batch_[*v].end(); ++sid){
-                                SourceList::const_iterator sit = std::find_if(sources_.begin(), sources_.end(), Source::hasId(*sid));;
-                                if ( sit != sources_.end()) {
-                                    // generate a new callback from the model
-                                    SourceCallback *forward = k->second.model_->clone();
-                                    // apply value multiplyer from input
-                                    forward->multiply( Control::manager().inputValue(k->first) );
-                                    // add delay
-                                    forward->delay( Metronome::manager().timeToSync( input_callbacks_.synchrony(k->first) ) );
-                                    // add callback to source
-                                    (*sit)->call( forward );
-                                    // get the reverse of the callback (can be null)
-                                    SourceCallback *backward = forward->reverse(*sit);;
-                                    // remember instances
-                                    k->second.instances_[*sid] = {forward, backward};
-                                }
-                            }
                         }
                     }
                 }
@@ -288,6 +243,15 @@ void Session::update(float dt)
                     }
                     // do not keep reference to instances: will be deleted when finished
                     k->second.instances_.clear();
+                    // revert the state of a kinetic target
+                    if (k->second.kinetic_reverse_ != InputCallbacks::KINETIC_NONE) {
+                        if (Automaton *a = targetKinetic(k->second.target_, this)) {
+                            automatons_->lock();
+                            InputCallbacks::kineticRevert(a, k->second.kinetic_reverse_);
+                            automatons_->unlock();
+                        }
+                        k->second.kinetic_reverse_ = InputCallbacks::KINETIC_NONE;
+                    }
                 }
 
                 // remember state of callback
@@ -430,7 +394,7 @@ SourceList::iterator Session::deleteSource(Source *s)
         // detach
         detachSource(s);
         // erase all input callbacks for that source
-        input_callbacks_.removeAll(s);
+        input_callbacks_.removeSource( s->id() );
         // erase the source from the failed list
         failed_.erase(s);
         // erase the source from the update list & get next element
@@ -852,8 +816,11 @@ void Session::removeSourceFromBatch(Source *s, size_t i)
 
 void Session::deleteBatch(size_t i)
 {
-    if (i < batch_.size() )
+    if (i < batch_.size() ) {
         batch_.erase( batch_.begin() + i);
+        // remove the actions on that batch, and follow the next batches
+        input_callbacks_.removeBatch(i);
+    }
 }
 
 SourceList Session::getBatch(size_t i) const

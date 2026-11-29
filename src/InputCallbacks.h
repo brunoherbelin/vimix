@@ -11,13 +11,23 @@
 
 class Session;
 class SourceCallback;
+class Automaton;
+
+// resolve a Target in a session (see SourceList.h)
+// sources of the target: the current source (front session of the Mixer only),
+// a source, or the sources of a batch (empty list otherwise)
+SourceList targetSources (const Target &t, Session *se);
+// kinetic of the target (nullptr otherwise)
+Automaton *targetKinetic (const Target &t, Session *se);
+// label to describe the target to the user
+std::string targetLabel (const Target &t, Session *se);
 
 /**
  * @brief The InputCallbacks class holds the actions associated to the inputs of a Session.
  *
  * An input (a key of the keyboard, a button of a gamepad, a timer, etc.) can be assigned
- * to one or several SourceCallback applied to a Target (a Source, a batch, or the current
- * source). This class owns the callback models: they are deleted when removed from it.
+ * to one or several SourceCallback applied to a Target (a Source, a batch, the current
+ * source, or a kinetic). This class owns the callback models: they are deleted when removed from it.
  *
  * NB: non copyable, as it owns the SourceCallback models it holds.
  */
@@ -33,10 +43,13 @@ public:
         SourceCallback *model_;
         std::map<uint64_t, std::pair< SourceCallback *, SourceCallback *> > instances_;
         Target target_;
+        // state of a kinetic target before the action, to revert (see kineticCall)
+        int kinetic_reverse_;
         Assignment() {
             active_ = false;
             model_   = nullptr;
-            target_  = nullptr;
+            target_  = target::Unset{};
+            kinetic_reverse_ = KINETIC_NONE;
         }
         ~Assignment();
         void clear();
@@ -54,7 +67,7 @@ public:
         std::string path;
         Target target;
         SourceCallback *callback;
-        Nested() : session(nullptr), target(nullptr), callback(nullptr) {}
+        Nested() : session(nullptr), target(target::Unset{}), callback(nullptr) {}
     };
 
     // all the nested assignments, indexed by input
@@ -79,8 +92,6 @@ public:
     std::list< std::pair<Target, SourceCallback*> > at(uint input);
     // remove one action
     void remove (SourceCallback *callback);
-    // remove all actions on a target
-    void removeAll(Target target);
     // remove all actions of an input
     void removeAll(uint input);
     // remove all actions
@@ -105,6 +116,20 @@ public:
     std::list<uint> inputsForSource( uint64_t id );
     // remove all actions targetting a source
     void removeSource( uint64_t id );
+    // remove all actions targetting a batch (and follow the batches after it)
+    void removeBatch( size_t index );
+    // remove all actions targetting a kinetic
+    void removeKinetic( uint64_t id );
+
+    // Actions on a kinetic: only CALLBACK_PLAY and CALLBACK_REPLAY apply.
+    // A kinetic is not a source: the action is executed immediately (the kinetic
+    // itself waits for the beat to play or pause).
+    enum { KINETIC_NONE = -1, KINETIC_PLAYING = 0, KINETIC_PAUSED = 1 };
+    static bool kineticAccepts( const SourceCallback *callback );
+    // apply the callback to the kinetic, returns the state to revert (if bidirectional)
+    static int  kineticCall( Automaton *a, const SourceCallback *callback, double beats );
+    // revert the state of the kinetic (as returned by kineticCall)
+    static void kineticRevert( Automaton *a, int reverse );
 
     // get a copy of all assignments (with cloned callback models)
     Map copyMap() const;
@@ -126,7 +151,7 @@ private:
     // recursively fill nested_callbacks_ with the actions of the sessions in the bundles
     void listNested(Session *se, const std::string &path, int level = 0);
 
-    // the session owning these callbacks (to reach its sources and batches)
+    // the session owning these callbacks (to reach its sources, batches and kinetics)
     Session *session_;
 
     Map input_callbacks_;
