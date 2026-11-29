@@ -100,6 +100,11 @@ void HeartAutomaton::motion ()
 
 glm::vec2 HeartAutomaton::push (glm::vec2 p) const
 {
+    // sources inside the disk are not affected (e.g. the heart was placed
+    // above a source while disabled): they stay in place while they remain inside
+    if (glm::distance(p, controls_[0]) < glm::distance(controls_[0], controls_[1]))
+        return p;
+    // the others are pushed out of the ring
     return pushRadial(p, controls_[0], radius_);
 }
 

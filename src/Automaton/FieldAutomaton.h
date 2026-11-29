@@ -24,7 +24,8 @@ protected:
 /**
  * @brief The HeartAutomaton is a disk with a ring beating around it:
  * the ring grows from the disk to a maximum radius and shrinks back at each cycle,
- * pushing away the sources (and bringing them back), and no source can be inside the disk.
+ * pushing away the sources (and bringing them back). The sources inside the disk
+ * are not affected: they stay in place as long as they remain inside the disk.
  * controls: [ C, P0, P1 ] the center, a point on the disk and a point at maximum radius
  */
 class HeartAutomaton : public FieldAutomaton
