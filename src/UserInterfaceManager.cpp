@@ -2111,6 +2111,9 @@ void UserInterface::showSourceEditor(Source *s)
     Mixer::selection().clear();
 
     if (s) {
+        // a source of a hidden ViewSpace cannot be current: show only its ViewSpace
+        if ( !Mixer::manager().viewSpaceShown( s->viewSpace() ) )
+            Mixer::manager().showViewSpace( s->viewSpace(), true, true );
         Mixer::manager().setCurrentSource( s );
         if (!s->failed()) {
             // show player
