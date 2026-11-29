@@ -134,6 +134,34 @@ void AutomatonControlWindow::Render ()
                 Action::manager().store("Kinetics: Delete all");
             }
 
+            // timing of all looping automatons (one cycle has no phase)
+            ImGui::Separator();
+            bool any_loop = false;
+            for (auto it = rig->begin(); it != rig->end(); ++it)
+                any_loop |= (*it)->loop();
+            if ( ImGuiToolkit::MenuItemIcon( ICON_VI_PHASE_RESET, " Reset phase shift all", nullptr, false, any_loop) ) {
+                rig->lock();
+                for (auto it = rig->begin(); it != rig->end(); ++it)
+                    if ((*it)->loop())
+                        (*it)->setOffset(0.0);
+                rig->unlock();
+                Action::manager().store("Kinetics: Reset phase all");
+            }
+            // (same limits as scaling the cycle on the timeline)
+            static const double factors[2] = { 2.0, 0.5 };
+            static const char *labels[2] = { " " UNICODE_MULTIPLY "2 Scale cycle all", " " UNICODE_HALF " Scale cycle all" };
+            static const int icons[2][2] = { {ICON_VI_SPEED_SLOWDOWN}, {ICON_VI_SPEED_ACCELERATE} };
+            for (int f = 0; f < 2; ++f) {
+                if ( ImGuiToolkit::MenuItemIcon( icons[f][0], icons[f][1], labels[f], nullptr, false, any_loop) ) {
+                    rig->lock();
+                    for (auto it = rig->begin(); it != rig->end(); ++it)
+                        if ((*it)->loop())
+                            (*it)->setPeriod( std::min(64.0, std::max(0.25, (*it)->period() * factors[f])) );
+                    rig->unlock();
+                    Action::manager().store(std::string("Kinetics: ") + (labels[f] + 2));
+                }
+            }
+
             ImGui::Separator();
             if ( ImGui::MenuItem( MENU_CLOSE,  SHORTCUT_AUTOMATONS) )
                 Settings::application.widget.automatons = false;
@@ -251,7 +279,9 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         if (k < int(std::ceil(span))) {
             char txt[16];
             snprintf(txt, 16, "%d", int(std::round(in_bar)) + 1);
-            dl->AddText(ImVec2(x + 3.f, origin.y), bar ? col_bar : col_text, txt);
+            // last beat of the phase (quantum of the timer) fully opaque, to show its length
+            const bool last = int(std::round(in_bar)) + 1 == int(std::round(quantum));
+            dl->AddText(ImVec2(x + 3.f, origin.y), last ? ImGui::GetColorU32(ImGuiCol_Text) : bar ? col_bar : col_text, txt);
         }
     }
 
@@ -261,7 +291,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
     bool lock = rig->phaseLock();
     static const char *tooltips_lock[2] = { "Phase unlocked\nPlay continues at the next beat (shifting the cycle)",
                                             "Phase locked\nPlay continues when the cycle comes back to where it stopped" };
-    if (ImGuiToolkit::IconToggle(ICON_VI_UNLOCKED, ICON_VI_LOCKED, &lock, tooltips_lock)) {
+    if (ImGuiToolkit::IconToggle(ICON_VI_PHASE_UNLOCKED, ICON_VI_PHASE_LOCKED, &lock, tooltips_lock)) {
         rig->setPhaseLock(lock);
         Action::manager().store(std::string("Kinetics: Phase lock ") + (lock ? "on" : "off"));
     }
@@ -774,7 +804,7 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         static std::vector< std::pair<int, int> > icons_circular = { {ICON_VI_CLOCKWISE}, {ICON_VI_COUNTERCLOCKWISE} };
         static std::vector< std::string > tooltips_circular = { "Clockwise", "Counter-clockwise" };
         static std::vector< std::pair<int, int> > icons_linear = { {ICON_VI_RIGHT_LEFT}, {ICON_VI_LEFT_RIGHT} };
-        static std::vector< std::string > tooltips_linear = { "Forward\nStart from first point", "Reverse\nStart from second point" };
+        static std::vector< std::string > tooltips_linear = { "Forward\nStart from first point", "Reverse\nStart from end point" };
         const bool circular = a->type() == Automaton::AUTOMATON_CIRCULAR;
         int current_direction = a->reverse() ? 1 : 0;
         if (ImGuiToolkit::IconMultistate(circular ? icons_circular : icons_linear, &current_direction,
@@ -787,20 +817,11 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         ImGui::SameLine(0, h_space);
     }
 
-    int current_loop = a->loop() ? 1 : 0;
-    if (ImGuiToolkit::IconMultistate(icons_loop, &current_loop, tooltips_loop)) {
-        rig->lock();
-        a->setLoop(current_loop > 0);
-        rig->unlock();
-        Action::manager().store(a->name() + (a->loop() ? ": Loop" : ": One cycle"));
-    }
-
     // sync to beat (one cycle only, looping is always synced)
     if (!a->loop()) {
-        ImGui::SameLine(0, h_space);
         static std::vector< std::pair<int, int> > icons_sync = { {ICON_VI_SYNC_NONE}, {ICON_VI_SYNC_BEAT} };
-        static std::vector< std::string > tooltips_sync = { "Single shot\nPlay, pause and restart now, on its own clock (not aligned with beats)",
-                                                            "Sync to beat\nPlay, pause and restart at the next beat" };
+        static std::vector< std::string > tooltips_sync = { "Single shot\nPlay and restart now, on its own clock (not aligned with beats)",
+                                                            "Sync to beat\nPlay and restart at the next beat" };
         int current_sync = a->sync() ? 1 : 0;
         if (ImGuiToolkit::IconMultistate(icons_sync, &current_sync, tooltips_sync)) {
             rig->lock();
@@ -808,6 +829,15 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
             rig->unlock();
             Action::manager().store(a->name() + (a->sync() ? ": Sync to beat" : ": Single shot"));
         }
+        ImGui::SameLine(0, h_space);
+    }
+
+    int current_loop = a->loop() ? 1 : 0;
+    if (ImGuiToolkit::IconMultistate(icons_loop, &current_loop, tooltips_loop)) {
+        rig->lock();
+        a->setLoop(current_loop > 0);
+        rig->unlock();
+        Action::manager().store(a->name() + (a->loop() ? ": Loop" : ": One cycle"));
     }
 
     // Separator

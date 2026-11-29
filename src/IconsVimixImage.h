@@ -307,6 +307,8 @@
 #define ICON_VI_PHASE_SCALE      11, 17
 #define ICON_VI_PHASE_SHIFT      12, 17
 #define ICON_VI_PHASE_RESET      17,  9
+#define ICON_VI_PHASE_UNLOCKED   13,  17
+#define ICON_VI_PHASE_LOCKED     14,  17
 
 // Miscellaneous
 #define ICON_VI_LINUX           10, 14

@@ -262,7 +262,7 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
 // AutomatonRig
 //
 
-AutomatonRig::AutomatonRig (Session *session) : session_(session), selected_(0), beats_(0.0), phase_lock_(false)
+AutomatonRig::AutomatonRig (Session *session) : session_(session), selected_(0), beats_(0.0), phase_lock_(true)
 {
 }
 

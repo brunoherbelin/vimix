@@ -606,7 +606,7 @@ void SessionLoader::loadAutomatons(tinyxml2::XMLElement *automatonsNode)
 
     AutomatonRig *rig = session_->automatons();
     rig->clear();
-    rig->setPhaseLock( automatonsNode->BoolAttribute("phaselock", false) );
+    rig->setPhaseLock( automatonsNode->BoolAttribute("phaselock", true) );
 
     // id of a source in the xml to id of the source loaded
     auto sourceId = [this](uint64_t xmlid) -> uint64_t {
@@ -642,7 +642,7 @@ void SessionLoader::loadAutomatons(tinyxml2::XMLElement *automatonsNode)
         a->setShape( node->IntAttribute("shape", a->shape()) );
         a->setReverse( node->BoolAttribute("reverse", false) );
         a->setLoop( node->BoolAttribute("loop", true) );
-        a->setSync( node->BoolAttribute("sync", true) );
+        a->setSync( node->BoolAttribute("sync", false) );
         if (!a->loop())
             a->setShot( node->DoubleAttribute("shot", a->shot()) );
 

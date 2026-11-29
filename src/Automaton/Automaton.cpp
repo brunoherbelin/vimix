@@ -79,7 +79,7 @@ bool Automaton::accepts (Type t, View::Mode m)
     return false;
 }
 
-Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), sync_(true), shot_(0.0), replay_(false), shot_from_(RESUME_UNSET), stop_at_(RESUME_UNSET), time_(0.0),
+Automaton::Automaton (View::Mode m, uint64_t id) : id_(id), mode_(m), enabled_(true), viewspace_(0), interactive_(true), paused_(false), pausing_(false), resuming_(false), resume_at_(RESUME_UNSET), loop_(true), sync_(false), shot_(0.0), replay_(false), shot_from_(RESUME_UNSET), stop_at_(RESUME_UNSET), time_(0.0),
     period_(4.0), offset_(0.0), shape_(AutomatonMath::SHAPE_LINEAR), reverse_(false),
     progress_(0.0), uiscale_(1.f), parent_(nullptr), hover_(GRIP_NONE), highlight_(false)
 {
