@@ -758,7 +758,7 @@ void DisplaysView::draw()
 void DisplaysView::contextMenuCanvasSource()
 {
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(COLOR_MENU_HOVERED, 0.5f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(COLOR_WINDOW, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(COLOR_CANVAS, 1.f));
 
     // list of available canvases
     size_t selected = current_canvas_source_->canvas();

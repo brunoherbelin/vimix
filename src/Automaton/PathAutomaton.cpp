@@ -63,7 +63,7 @@ PathAutomaton::PathAutomaton (View::Mode m, uint64_t id) : Automaton(m, id),
 int PathAutomaton::pick (glm::vec2 p) const
 {
     // the moving part has priority
-    if (glm::distance(p, mover_) < AUTOMATON_GRIP_PICK * AUTOMATON_MOVER_PICK_SCALE * uiscale_)
+    if (glm::distance(p, mover_) < AUTOMATON_MOVER_PICK * uiscale_)
         return GRIP_MOVER;
     return Automaton::pick(p);
 }

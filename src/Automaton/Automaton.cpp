@@ -472,14 +472,13 @@ void Automaton::updateGrips ()
 
 int Automaton::pick (glm::vec2 p) const
 {
-    const float r = AUTOMATON_GRIP_PICK * uiscale_;
     // control points first
     for (size_t i = 0; i < controls_.size(); ++i) {
-        if (gripShown(i) && glm::distance(p, controls_[i]) < r)
+        if (gripShown(i) && glm::distance(p, controls_[i]) < AUTOMATON_GRIP_PICK * uiscale_)
             return int(i);
     }
     // move all
-    if (glm::distance(p, center()) < r * 1.2f)
+    if (glm::distance(p, center()) < AUTOMATON_MOVE_PICK * uiscale_)
         return GRIP_MOVE;
     return GRIP_NONE;
 }

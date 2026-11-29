@@ -43,7 +43,7 @@ CanvasSurface::CanvasSurface(uint64_t id) : Source(id), paused_(false)
     symbol_ = new Symbol(Symbol::SCREEN, glm::vec3(0.75f, 0.75f, 0.01f));
     symbol_->scale_.y = 1.0f;
 
-    // default visible 
+    // default visible
     groups_[View::MIXING]->translation_ = glm::vec3( 0.f );
     groups_[View::LAYER]->translation_.z = 1.f;
     groups_[View::RENDERING]->visible_ = true;
@@ -64,7 +64,7 @@ CanvasSurface::CanvasSurface(uint64_t id) : Source(id), paused_(false)
     // colorize all frames and handles in GEOMETRY view
     ColorVisitor color(glm::vec4(COLOR_FRAME, 0.95f));
     groups_[View::GEOMETRY]->accept(color);
-    
+
 }
 
 CanvasSurface::~CanvasSurface()
@@ -94,7 +94,7 @@ uint CanvasSurface::texture() const
 
 void CanvasSurface::init()
 {
-    if (Canvas::manager().framebuffer_ 
+    if (Canvas::manager().framebuffer_
         && Canvas::manager().framebuffer_->texture() != Resource::getTextureBlack()) {
 
         // create Frame buffer matching size of output session
@@ -112,7 +112,7 @@ void CanvasSurface::init()
 }
 
 void CanvasSurface::render ()
-{    
+{
     static glm::mat4 projection = glm::ortho(-1.f, 1.f, 1.f, -1.f, -SCENE_DEPTH, 1.f);
 
     if ( renderbuffer_ == nullptr )
@@ -176,7 +176,7 @@ glm::vec3 CanvasSurface::resolution() const
 }
 
 
-float CanvasSurface::aspectRatio() const 
+float CanvasSurface::aspectRatio() const
 {
     return group(View::GEOMETRY)->scale_.x / group(View::GEOMETRY)->scale_.y;
 }
@@ -190,15 +190,15 @@ CanvasSource::CanvasSource(uint64_t id) : Source(id), canvas_index_(0),  rendere
 
     // eye slash icon to indicate disabled output
     disabled_output_handle_ = new Handles(Handles::EYESLASHED);
-    disabled_output_handle_->visible_ = false;  
+    disabled_output_handle_->visible_ = false;
     overlays_[View::GEOMETRY]->attach( disabled_output_handle_ );
-    
-    // default visible 
+
+    // default visible
     groups_[View::MIXING]->translation_ = glm::vec3( 0.f );
     groups_[View::LAYER]->translation_.z = 1.f;
 
     // colorize all frames and handles in GEOMETRY view
-    ColorVisitor color(glm::vec4(COLOR_WINDOW, 0.95f));
+    ColorVisitor color(glm::vec4(COLOR_CANVAS, 0.95f));
     groups_[View::GEOMETRY]->accept(color);
 }
 
@@ -221,7 +221,7 @@ Source::Failure CanvasSource::failed() const
              // or alpha channel changed (e.g. inside SessionSource)
              || ( ( rendered_output_->flags() & FrameBuffer::FrameBuffer_alpha ) != ( canvas->frame()->flags() & FrameBuffer::FrameBuffer_alpha ) )
              ) {
-                
+
             return FAIL_RETRY;
         }
     }
@@ -244,7 +244,7 @@ void CanvasSource::init()
     if (canvas && canvas->frame() && canvas->frame()->texture() != Resource::getTextureBlack()) {
 
         FrameBuffer *fb = canvas->frame();
-        
+
         // use same flags than canvas frame, without multisampling
         FrameBuffer::FrameBufferFlags flag = fb->flags();
         flag &= ~FrameBuffer::FrameBuffer_multisampling;
@@ -290,7 +290,7 @@ void CanvasSource::update(float dt)
         }
     }
 
-    // show eye slash icon if output is disabled 
+    // show eye slash icon if output is disabled
     disabled_output_handle_->visible_ = Settings::application.render.disabled;
 }
 

@@ -188,10 +188,9 @@
 #define COLOR_SLIDER_CIRCLE 0.11f, 0.11f, 0.11f
 #define COLOR_STASH_CIRCLE 0.06f, 0.06f, 0.06f
 #define COLOR_MONITOR 0.90f, 0.90f, 0.90f
-#undef COLOR_WINDOW  // (a constant of windows.h)
-#define COLOR_WINDOW 0.2f, 0.85f, 0.85f
+#define COLOR_CANVAS 0.2f, 0.85f, 0.85f
 #define COLOR_MENU_HOVERED 0.3f, 0.3f, 0.3f
-#define COLOR_AUTOMATON 0.95f, 0.3f, 0.3f
+#define COLOR_AUTOMATON 0.96f, 0.2f, 0.15f
 #define COLOR_PRESENTATION_BGROUND 0.1f, 0.1f, 0.1f
 
 //
@@ -199,11 +198,12 @@
 //
 // Sizes of graphics on screen (in units of the projection, independent of zoom)
 #define AUTOMATON_GRIP_SIZE          0.04f
-#define AUTOMATON_GRIP_PICK          0.25f
+#define AUTOMATON_GRIP_PICK          0.06f  // radius around control points (diamonds of GRIP_SIZE)
+#define AUTOMATON_MOVE_PICK          0.07f  // radius around the center (square of 0.057)
 #define AUTOMATON_GRIP_HOVER_SCALE   1.3f   // grips under the cursor are bigger
 #define AUTOMATON_GRIP_BORDER    1.3f   // border around marked grips (relative to grip size)
 #define AUTOMATON_MOVER_SIZE         0.07f
-#define AUTOMATON_MOVER_PICK_SCALE   1.3f   // mover easier to pick than grips
+#define AUTOMATON_MOVER_PICK         0.08f  // radius around the moving circle of paths (of MOVER_SIZE)
 #define AUTOMATON_MOVER_HOVER_SCALE  1.2f
 #define AUTOMATON_LINK_POINT_SIZE    0.02f  // point at the end of link lines, on the source
 #define AUTOMATON_KEY_BUTTON_SIZE    0.06f  // buttons to add / remove key points of free paths

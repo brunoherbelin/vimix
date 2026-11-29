@@ -175,7 +175,6 @@ void TimerMetronomeWindow::Render()
     // color palette
     static ImU32 colorbg = ImGui::GetColorU32(ImGuiCol_FrameBgActive, 0.6f);
     static ImU32 colorfg = ImGui::GetColorU32(ImGuiCol_FrameBg, 2.5f);
-    static ImU32 colorline = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
 
     //
     // METRONOME
@@ -209,7 +208,8 @@ void TimerMetronomeWindow::Render()
         // draw clock hand
         a0 = -M_PI_2 + (p/q) * (2.f * M_PI);
         draw_list->AddLine(ImVec2(circle_center.x + margin * cos(a0), circle_center.y + margin * sin(a0)),
-                           ImVec2(circle_center.x + circle_radius * cos(a0), circle_center.y + circle_radius * sin(a0)), colorline, 2.f);
+                           ImVec2(circle_center.x + circle_radius * cos(a0), circle_center.y + circle_radius * sin(a0)),
+                           ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.f);
 
         // centered indicator 'x / N'
         draw_list->AddCircleFilled(circle_center, margin, colorfg, PLOT_CIRCLE_SEGMENTS);
@@ -318,7 +318,8 @@ void TimerMetronomeWindow::Render()
         draw_list->AddCircleFilled(ImVec2(circle_center.x, circle_center.y - circle_radius), 7, colorfg, PLOT_CIRCLE_SEGMENTS);
         // draw indicator time hand
         double da = -M_PI_2 + ( (double) (time_-start_time_hand_) / (double) duration_hand_) * (2.f * M_PI);
-        draw_list->AddCircleFilled(ImVec2(circle_center.x + circle_radius * cos(da), circle_center.y + circle_radius * sin(da)), 7, colorline, PLOT_CIRCLE_SEGMENTS);
+        draw_list->AddCircleFilled(ImVec2(circle_center.x + circle_radius * cos(da), circle_center.y + circle_radius * sin(da)), 7,
+                ImGui::GetColorU32(ImGuiCol_PlotHistogram), PLOT_CIRCLE_SEGMENTS);
 
         // left slider : countdown
         float float_value = (float) Settings::application.timer.stopwatch_duration;
