@@ -1401,6 +1401,9 @@ void UserInterface::Render()
             ShowAboutOpengl(&show_opengl_about);
     }
 
+    // Windows layout manager in the top-right corner
+    RenderLayoutManager();
+
     // Notes (only in views editing the session)
     if ( Settings::application.current_view < View::TRANSITION )
         RenderNotes();
@@ -1650,48 +1653,7 @@ void UserInterface::showMenuWindows()
     // Show Help
     ImGui::MenuItem( MENU_HELP, SHORTCUT_HELP, &Settings::application.widget.help );
 
-    //  WINDOWS LAYOUT
     ImGui::Separator();
-
-    if (ImGui::BeginMenu(ICON_FA_WINDOW_RESTORE "   Windows layout")) {
-
-        // SAVE current layout in a slot
-        if (ImGui::BeginMenu(ICON_FA_DOWNLOAD "   Save")) {
-            for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
-                const std::string label = "Layout " + std::to_string(i + 1);
-                if (ImGui::MenuItem(label.c_str())) {
-                    saveLayout(i);
-                    navigator.discardPannel();
-                }
-            }
-            ImGui::EndMenu();
-        }
-        // LOAD a saved layout (empty slots are disabled)
-        if (ImGui::BeginMenu(ICON_FA_UPLOAD "   Load")) {
-            for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
-                const std::string label = "Layout " + std::to_string(i + 1);
-                if (ImGui::MenuItem(label.c_str(), nullptr, false, Settings::application.layouts[i].saved)) {
-                    loadLayout(i);
-                    navigator.discardPannel();
-                }
-            }
-            ImGui::EndMenu();
-        }
-        // Layout to load at start
-        if (ImGui::BeginMenu(ICON_FA_SIGN_IN_ALT "   Load at start")) {
-            if (ImGui::MenuItem("Previous state", nullptr, Settings::application.layout_at_start < 0))
-                Settings::application.layout_at_start = -1;
-            for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
-                const std::string label = "Layout " + std::to_string(i + 1);
-                if (ImGui::MenuItem(label.c_str(), nullptr, Settings::application.layout_at_start == i,
-                                    Settings::application.layouts[i].saved))
-                    Settings::application.layout_at_start = i;
-            }
-            ImGui::EndMenu();
-        }
-
-        ImGui::EndMenu();
-    }
 
     // Enter / exit Fullscreen
     if (Settings::application.mainwindow.fullscreen){
@@ -1830,6 +1792,178 @@ static const std::vector< std::pair<std::string, const char*> > layout_windows =
     { "source_toolbar", "SourceToolbar" },          // Source toolbar (free placement)
     { "draft",          "##Draft" }                 // Draft toolbar (free placement)
 };
+
+void UserInterface::RenderLayoutManager()
+{
+    // panel state (UserInterface is a singleton)
+    static bool panel_open = false;
+    static float panel_anim = 0.f;   // 0 closed, 1 open
+
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool enabled = !WorkspaceWindow::clear();
+    if (!enabled)
+        panel_open = false;
+
+    // geometry: a triangle in the top-right corner, with legs multiple of the square of an icon button
+    // - closed : legs 2 squares, only the [I]con in the corner
+    // - open   : legs 5 squares, [S]ave left of [I]con, load at [A]tart below [I]con, and the 4 layout
+    //            icons in a staircase starting in the top row, each touching the hypotenuse with its bottom-left corner
+    const float square = ImGui::GetFrameHeight();
+    const float side_closed = 2.f * square;
+    const float side_open = float(MAX_WINDOWS_LAYOUT + 1) * square;
+    const ImVec2 corner(io.DisplaySize.x, 0.f);
+
+    // animate opening / closing
+    const float target = panel_open ? 1.f : 0.f;
+    const float step = io.DeltaTime * 8.f;
+    panel_anim = (panel_anim < target) ? MIN(panel_anim + step, target) : MAX(panel_anim - step, target);
+    const float side = side_closed + panel_anim * (side_open - side_closed);
+
+    // items: top-left corners of their square
+    enum { ITEM_ICON = 0, ITEM_SAVE, ITEM_START, ITEM_LAYOUT };   // ITEM_LAYOUT + i for layout i
+    // ([I], [S] and [A] are slightly shifted down for a small margin at the top)
+    const float top_margin = 0.5f * ImGui::GetStyle().FramePadding.y;
+    std::vector<ImVec2> items;
+    items.push_back(ImVec2(corner.x - square, corner.y + top_margin));
+    items.push_back(ImVec2(corner.x - 2.f * square, corner.y + top_margin));
+    items.push_back(ImVec2(corner.x - square, corner.y + square + top_margin));
+    for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i)
+        items.push_back(ImVec2(corner.x - float(MAX_WINDOWS_LAYOUT - i) * square, corner.y + float(i) * square));
+    // item is shown when its square fits in the triangle (its bottom-left corner is under the hypotenuse)
+    auto visible = [&](size_t k) {
+        return (corner.x - items[k].x) + (items[k].y + square - corner.y) <= side + 0.01f * square;
+    };
+    static const int layout_icons[MAX_WINDOWS_LAYOUT][2] = {
+        {ICON_VI_LAYOUT_1}, {ICON_VI_LAYOUT_2}, {ICON_VI_LAYOUT_3}, {ICON_VI_LAYOUT_4} };
+
+    ImGui::SetNextWindowPos(ImVec2(corner.x - side, corner.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(side, side), ImGuiCond_Always);
+    // no padding nor border so that icons are not clipped at the window edges
+    // (style read by Begin only: pop right after, popups and tooltips inside keep the normal style)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    const bool window_visible = ImGui::Begin("##LayoutManager", NULL,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::PopStyleVar(2);
+    if (window_visible)
+    {
+        // always on top of other windows (display order also gives priority for mouse hovering)
+        // except when a popup or menu is open, so it never covers them
+        if (ImGui::GetCurrentContext()->OpenPopupStack.empty())
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+
+        const bool save_menu_open = ImGui::IsPopupOpen("##LayoutSaveMenu");
+        const bool start_menu_open = ImGui::IsPopupOpen("##LayoutStartMenu");
+
+        // clic outside the triangle closes the panel (unless closing a menu)
+        const bool in_triangle = ImGui::IsWindowHovered() &&
+                                 (corner.x - io.MousePos.x) + (io.MousePos.y - corner.y) < side;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !in_triangle && !save_menu_open && !start_menu_open)
+            panel_open = false;
+
+        // triangle background
+        ImGui::GetWindowDrawList()->AddTriangleFilled(corner, ImVec2(corner.x - side, corner.y),
+                                                      ImVec2(corner.x, corner.y + side),
+                                                      ImGui::GetColorU32(ImVec4(COLOR_NAVIGATOR, 1.f)));
+
+        // [I]con toggles the panel (disabled if workspace is clear)
+        ImGui::SetCursorScreenPos(items[ITEM_ICON]);
+        ImGuiToolkit::PushDisabled(!enabled);
+        ImGuiToolkit::IconToggle(ICON_FA_WINDOW_RESTORE, &panel_open, "Windows layouts");
+        ImGuiToolkit::PopDisabled(!enabled);
+
+        // [S]ave opens the save menu
+        if (visible(ITEM_SAVE)) {
+            ImGui::SetCursorScreenPos(items[ITEM_SAVE]);
+            if (ImGuiToolkit::IconButton(ICON_FA_DOWNLOAD, "Save current windows layout"))
+                ImGui::OpenPopup("##LayoutSaveMenu");
+        }
+
+        // load at st[A]rt opens the start menu
+        if (visible(ITEM_START)) {
+            const int start = Settings::application.layout_at_start;
+            const std::string tip = "Load at start: " +
+                                    (start < 0 ? std::string("previous state") : "Layout " + std::to_string(start + 1));
+            ImGui::SetCursorScreenPos(items[ITEM_START]);
+            if (ImGuiToolkit::IconButton(ICON_FA_SIGN_IN_ALT, tip.c_str()))
+                ImGui::OpenPopup("##LayoutStartMenu");
+        }
+
+        // layout icons load the layout (empty slots disabled)
+        for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
+            if (!visible(ITEM_LAYOUT + i))
+                continue;
+            const std::string tip = "Layout " + std::to_string(i + 1);
+            ImGui::SetCursorScreenPos(items[ITEM_LAYOUT + i]);
+            if (Settings::application.layouts[i].saved) {
+                if (ImGuiToolkit::IconButton(layout_icons[i][0], layout_icons[i][1], tip.c_str())) {
+                    loadLayout(i);
+                    panel_open = false;
+                }
+            }
+            else {
+                ImGuiToolkit::Icon(layout_icons[i][0], layout_icons[i][1], false);
+                if (ImGui::IsItemHovered())
+                    ImGuiToolkit::ToolTip((tip + " (empty)").c_str());
+            }
+        }
+
+        // menu to select the slot to save in, at the left of the save icon
+        if (!save_menu_open)
+            ImGui::SetNextWindowPos(items[ITEM_SAVE], ImGuiCond_Always, ImVec2(1.f, 0.f));
+        if (ImGui::BeginPopup("##LayoutSaveMenu")) {
+            ImGui::MenuItem(ICON_FA_DOWNLOAD "  Save layout", NULL, false, false);
+            ImGui::Separator();
+            ImGui::Spacing();
+            // horizontal row of layout icons
+            for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
+                ImGui::SameLine();
+                const std::string tip = "Layout " + std::to_string(i + 1) +
+                                        (Settings::application.layouts[i].saved ? " (replace)" : "");
+                if (ImGuiToolkit::IconButton(layout_icons[i][0], layout_icons[i][1], tip.c_str())) {
+                    saveLayout(i);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndPopup();
+        }
+
+        // menu to select the layout loaded at start, at the left of the start icon
+        if (!start_menu_open)
+            ImGui::SetNextWindowPos(items[ITEM_START], ImGuiCond_Always, ImVec2(1.f, 0.f));
+        if (ImGui::BeginPopup("##LayoutStartMenu")) {
+            ImGui::MenuItem(ICON_FA_SIGN_IN_ALT "  Load at start", NULL, false, false);
+            ImGui::Separator();
+            // horizontal row of icons: previous state, then layouts (empty slots disabled)
+            // current choice is shown toggled
+            bool selected = Settings::application.layout_at_start < 0;
+            if (ImGuiToolkit::IconToggle(ICON_FA_WINDOW_MAXIMIZE, &selected, "Previous state")) {
+                Settings::application.layout_at_start = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i) {
+                ImGui::SameLine();
+                const std::string tip = "Layout " + std::to_string(i + 1);
+                if (Settings::application.layouts[i].saved) {
+                    selected = Settings::application.layout_at_start == i;
+                    if (ImGuiToolkit::IconToggle(layout_icons[i][0], layout_icons[i][1], &selected, tip.c_str())) {
+                        Settings::application.layout_at_start = i;
+                        ImGui::CloseCurrentPopup();
+                    }
+                }
+                else {
+                    ImGuiToolkit::Icon(layout_icons[i][0], layout_icons[i][1], false);
+                    if (ImGui::IsItemHovered())
+                        ImGuiToolkit::ToolTip((tip + " (empty)").c_str());
+                }
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::End();
+}
 
 void UserInterface::saveLayout(int slot)
 {

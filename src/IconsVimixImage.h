@@ -311,6 +311,12 @@
 #define ICON_VI_PHASE_UNLOCKED   13,  17
 #define ICON_VI_PHASE_LOCKED     14,  17
 
+// Layouts
+#define ICON_VI_LAYOUT_1        15, 17
+#define ICON_VI_LAYOUT_2        16, 17
+#define ICON_VI_LAYOUT_3        17, 17
+#define ICON_VI_LAYOUT_4        18, 17
+
 // Miscellaneous
 #define ICON_VI_LINUX           10, 14
 #define ICON_VI_DESKTOP_MEDIA   19, 13

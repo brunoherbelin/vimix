@@ -175,6 +175,7 @@ protected:
     void RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode);
     int  RenderViewNavigator(int* shift);
     void RenderPreview();
+    void RenderLayoutManager();
     void RenderAbout(bool* p_open);
     void RenderNotes();
     void RenderHelp();
