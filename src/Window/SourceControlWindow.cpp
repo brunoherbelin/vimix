@@ -272,6 +272,15 @@ FrameBuffer *SourceControlWindow::renderedFramebuffer() const
     return nullptr;
 }
 
+// true if there is another source to navigate to with Previous / Next buttons:
+// more than one source in shown ViewSpaces (as Mixer::setCurrentNext and setCurrentPrevious)
+static bool canNavigate()
+{
+    Session *se = Mixer::manager().session();
+    return std::count_if(se->begin(), se->end(), [](const Source *s) {
+        return Mixer::manager().viewSpaceShown( s->viewSpace() ); }) > 1;
+}
+
 void SourceControlWindow::Render()
 {
     // the area of Previous / Next buttons is set again if the buttons are drawn in this frame
@@ -2069,7 +2078,7 @@ void SourceControlWindow::RenderSingleSource(Source *s)
         /// Next / Previous buttons
         ///
         // only if there is somewhere to navigate
-        if (Mixer::manager().session()->size() > 1) {
+        if (canNavigate()) {
             ImGui::SetCursorScreenPos(bottom +
                 ImVec2(rendersize.x -2.f * ImGui::GetTextLineHeightWithSpacing() - h_space_,
                     -1.f * (ImGui::GetTextLineHeightWithSpacing() + h_space_) ));
@@ -2298,8 +2307,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     ///
 
     // only if there is somewhere to navigate
-    // TODO : test number of source in current viewspace, not over all session
-    if (Mixer::manager().session()->size() > 1) {
+    if (canNavigate()) {
         S.x = rendersize.x -2.f * ImGui::GetTextLineHeightWithSpacing() - h_space_;
         ImGui::SetCursorScreenPos(bottom + S);
         const ImVec2 nav_min = ImGui::GetCursorScreenPos();
