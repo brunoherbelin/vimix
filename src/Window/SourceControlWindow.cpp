@@ -288,7 +288,7 @@ void SourceControlWindow::Render()
     timeline_height_ = (g.FontSize + v_space_) * 2.0f ; // double line for each timeline
     scrollbar_ = g.Style.ScrollbarSize;
     // all together: 1 title bar + spacing + 1 toolbar + spacing + 2 timelines + scrollbar
-    mediaplayer_height_ = buttons_height_ + 2.f * timeline_height_ + 2.f * scrollbar_ +  v_space_;
+    mediaplayer_height_ = buttons_height_ + 2.f * timeline_height_ + 2.f * scrollbar_;
 
     // constraint size
     ImGui::SetNextWindowSizeConstraints(ImVec2(min_width_, 2.f * mediaplayer_height_), ImVec2(FLT_MAX, FLT_MAX));
@@ -1229,7 +1229,7 @@ std::list< std::pair<float, guint64> > DrawTimeline(const char* label, Timeline 
 void SourceControlWindow::RenderSelection(size_t i)
 {
     ImVec2 top = ImGui::GetCursorScreenPos();
-    ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_ + v_space_);
+    ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_);
     ImVec2 bottom = ImVec2(top.x, top.y + rendersize.y + v_space_);
 
     selection_ = Mixer::manager().session()->getOrderedList(Mixer::manager().session()->getBatch(i));
@@ -1858,7 +1858,7 @@ int SourceControlWindow::SourceButton(Source *s, ImVec2 framesize)
 void SourceControlWindow::RenderSelectedSources()
 {
     ImVec2 top = ImGui::GetCursorScreenPos();
-    ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_ + v_space_);
+    ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_);
     ImVec2 bottom = ImVec2(top.x, top.y + rendersize.y + v_space_);
 
     // get new selection or validate previous list if selection was not updated
@@ -2003,7 +2003,7 @@ void SourceControlWindow::RenderSingleSource(Source *s)
         /// Draw centered Image
         ///
         ImVec2 top = ImGui::GetCursorScreenPos();
-        ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_ + v_space_);
+        ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, buttons_height_ + scrollbar_);
         ImVec2 bottom = ImVec2(top.x, top.y + rendersize.y + v_space_);
 
         ImRect imgarea = DrawSourceWithSlider(s, top, rendersize, magnifying_glass);
@@ -2201,7 +2201,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     ///
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const ImVec2 rendersize = ImGui::GetContentRegionAvail() - ImVec2(0, mediaplayer_height_);
-    ImVec2 bottom = ImVec2(top.x, top.y + rendersize.y + v_space_);
+    ImVec2 bottom = ImVec2(top.x, top.y + rendersize.y + 2.f * v_space_ - 0.5f * scrollbar_);
 
     ImRect imgarea = DrawSourceWithSlider(ms, top, rendersize, magnifying_glass);
 
@@ -2298,6 +2298,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     ///
 
     // only if there is somewhere to navigate
+    // TODO : test number of source in current viewspace, not over all session
     if (Mixer::manager().session()->size() > 1) {
         S.x = rendersize.x -2.f * ImGui::GetTextLineHeightWithSpacing() - h_space_;
         ImGui::SetCursorScreenPos(bottom + S);
@@ -2419,7 +2420,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
         /// media player buttons bar (custom)
         ///
         bottom.x = top.x;
-        bottom.y += 2.f * timeline_height_ + scrollbar_;
+        bottom.y += 2.f * timeline_height_ + 1.5f * scrollbar_ - v_space_;
 
         draw_list->AddRectFilled(bottom, bottom + ImVec2(rendersize.x, buttons_height_), ImGui::GetColorU32(ImGuiCol_FrameBg), h_space_);
 
@@ -2626,7 +2627,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
                                  ImGui::GetColorU32(ImGuiCol_FrameBgActive));
         // disabled button bar
         bottom.x = top.x;
-        bottom.y += 2.f * timeline_height_ + scrollbar_;
+        bottom.y += 2.f * timeline_height_ + 1.5f * scrollbar_ - v_space_;
         DrawButtonBar(bottom, rendersize.x);
     }
 

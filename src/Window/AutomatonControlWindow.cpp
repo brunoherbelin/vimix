@@ -206,7 +206,7 @@ void AutomatonControlWindow::Render ()
     // timelines on top, control bar of selected automaton at the bottom of the window
     const ImGuiContext& g = *GImGui;
     const float bar_height = g.FontSize + g.Style.FramePadding.y * 4.0f;
-    const float timeline_h = std::max(bar_height, ImGui::GetContentRegionAvail().y - bar_height - g.Style.ItemSpacing.y - g.Style.FramePadding.y);
+    const float timeline_h = std::max(bar_height, ImGui::GetContentRegionAvail().y - bar_height - g.Style.ItemSpacing.y - 2.f * g.Style.FramePadding.y);
     ImGui::BeginChild("##AutomatonTimelines", ImVec2(0, timeline_h));
     RenderTimelines(rig);
     // clic in the background deselects
