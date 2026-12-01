@@ -663,11 +663,14 @@ static void restart_detection(App *app, const char *reason, bool reset_tracker)
 
 // Moments when the tempo may change, watched every 250 ms (aubio engine):
 //  - silence (flagged by the streaming thread)
+//  - tempo of the Link session forced to the minimum (20 bpm) by someone else: vimix does it
+//    to pause the metronome; the detection starts over, and the first new estimate is applied
 //  - beat lost: signal but no tempo confidence for a while (breakdown, transition)
 //  - sustained disagreement: the estimate stays away from the applied tempo
 static const double kLostSeconds = 4.0;
 static const double kDisagreement = 0.03;    // relative difference
 static const double kDisagreementSeconds = 7.0;
+static const double kPausedTempo = 20.0;     // tempo set by vimix to pause the session (minimum of Link)
 
 static gboolean on_poll(gpointer data)
 {
@@ -687,6 +690,16 @@ static gboolean on_poll(gpointer data)
     }
     if (app->first && g_get_monotonic_time() < app->settle_until)
         return G_SOURCE_CONTINUE;
+
+    // the tempo we applied was replaced by the minimum of Link (vimix paused the session):
+    // learn the tempo again (not in dry-run, where the Link tempo is never ours)
+    if (!app->first && !app->opt.dry_run && app->filter->current() > kPausedTempo + 1.0) {
+        const double link_bpm = app->link->captureAppSessionState().tempo();
+        if (std::fabs(link_bpm - kPausedTempo) < 0.05) {
+            restart_detection(app, "Link tempo forced to the minimum (paused)", true);
+            return G_SOURCE_CONTINUE;
+        }
+    }
 
     double bpm = app->aubio_bpm.load();
     const bool following = following_beat(app);
