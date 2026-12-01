@@ -68,6 +68,9 @@ namespace ImGuiToolkit
     // disable following items if on (to be matched with PopDisabled with same argument)
     void PushDisabled(bool on);
     void PopDisabled(bool on);
+    // keep the current window on top of other windows (to call between Begin and End)
+    // (display order also gives priority for mouse hovering), except when a popup is open
+    void KeepWindowOnTop();
     bool TextButton    (const char* text, const char *tooltip = nullptr, const char *shortcut = nullptr);
 
     // tooltip and mouse over help

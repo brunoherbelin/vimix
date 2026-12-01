@@ -1897,7 +1897,9 @@ void InputMappingWindow::Render()
             }
             // 3. No callbacks assigned to this input
             else if (nested.empty()) {
-                ImGui::Text("No action mapped to this input. Add one with +.");
+                ImGuiToolkit::PushFont(ImGuiToolkit::FONT_ITALIC);
+                ImGui::TextDisabled("No action mapped to this input. Add one with +.");
+                ImGui::PopFont();
             }
 
             ///
@@ -1950,7 +1952,9 @@ void InputMappingWindow::Render()
             }
         }
         else {
-            ImGui::Text("No source to perform an action.");
+            ImGuiToolkit::PushFont(ImGuiToolkit::FONT_ITALIC);
+            ImGui::TextDisabled("No source to perform an action.");
+            ImGui::PopFont();
         }
 
         ///

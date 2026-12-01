@@ -223,8 +223,9 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
 {
     if (rig->empty()) {
         ImGui::Spacing();
-        ImGui::TextDisabled("No automaton in this session.");
-        ImGui::TextDisabled("Insert one from the menu (in Mixing, Geometry or Layer view).");
+        ImGuiToolkit::PushFont(ImGuiToolkit::FONT_ITALIC);
+        ImGui::TextDisabled("No kinetic in this session. Insert one with +.");
+        ImGui::PopFont();
         return;
     }
 

@@ -1887,14 +1887,12 @@ void SourceControlWindow::RenderSelectedSources()
         ///
         /// Centered text
         ///
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6, 0.6, 0.6, 0.5f));
         ImVec2 center = rendersize * ImVec2(0.5f, 0.5f);
         ImGuiToolkit::PushFont(ImGuiToolkit::FONT_ITALIC);
         center.x -= ImGui::GetTextLineHeight() * 2.f;
         ImGui::SetCursorScreenPos(top + center);
-        ImGui::Text("Nothing to play");
+        ImGui::TextDisabled("No source to play.");
         ImGui::PopFont();
-        ImGui::PopStyleColor(1);
 
         ///
         /// Play button bar (automatically disabled)

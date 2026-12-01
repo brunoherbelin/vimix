@@ -127,6 +127,13 @@ void ImGuiToolkit::PopDisabled(bool on)
     }
 }
 
+void ImGuiToolkit::KeepWindowOnTop()
+{
+    // not when a popup or menu is open, so it never covers them
+    if (GImGui->OpenPopupStack.empty())
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+}
+
 bool ImGuiToolkit::ButtonSwitch(const char* label, bool* toggle, const char* tooltip, bool enabled)
 {
     bool ret = false;

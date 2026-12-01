@@ -1806,7 +1806,7 @@ void UserInterface::RenderLayoutManager()
 
     // geometry: a triangle in the top-right corner, with legs multiple of the square of an icon button
     // - closed : legs 2 squares, only the [I]con in the corner
-    // - open   : legs 5 squares, [S]ave left of [I]con, load at [A]tart below [I]con, and the 4 layout
+    // - open   : legs 5 squares, [S]ave left of [I]con, load at st[A]rt below [I]con, and the 4 layout
     //            icons in a staircase starting in the top row, each touching the hypotenuse with its bottom-left corner
     const float square = ImGui::GetFrameHeight();
     const float side_closed = 2.f * square;
@@ -1821,17 +1821,17 @@ void UserInterface::RenderLayoutManager()
 
     // items: top-left corners of their square
     enum { ITEM_ICON = 0, ITEM_SAVE, ITEM_START, ITEM_LAYOUT };   // ITEM_LAYOUT + i for layout i
-    // ([I], [S] and [A] are slightly shifted down for a small margin at the top)
-    const float top_margin = 0.5f * ImGui::GetStyle().FramePadding.y;
+    // small margin at the top
+    const float top_margin = ImGui::GetStyle().FramePadding.y;
     std::vector<ImVec2> items;
     items.push_back(ImVec2(corner.x - square, corner.y + top_margin));
     items.push_back(ImVec2(corner.x - 2.f * square, corner.y + top_margin));
     items.push_back(ImVec2(corner.x - square, corner.y + square + top_margin));
     for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i)
-        items.push_back(ImVec2(corner.x - float(MAX_WINDOWS_LAYOUT - i) * square, corner.y + float(i) * square));
+        items.push_back(ImVec2(corner.x - float(MAX_WINDOWS_LAYOUT - i) * square, corner.y + top_margin + float(i) * square));
     // item is shown when its square fits in the triangle (its bottom-left corner is under the hypotenuse)
     auto visible = [&](size_t k) {
-        return (corner.x - items[k].x) + (items[k].y + square - corner.y) <= side + 0.01f * square;
+        return (corner.x - items[k].x) + (items[k].y + square - corner.y - top_margin) <= side + 0.01f * square;
     };
     static const int layout_icons[MAX_WINDOWS_LAYOUT][2] = {
         {ICON_VI_LAYOUT_1}, {ICON_VI_LAYOUT_2}, {ICON_VI_LAYOUT_3}, {ICON_VI_LAYOUT_4} };
@@ -1849,10 +1849,8 @@ void UserInterface::RenderLayoutManager()
     ImGui::PopStyleVar(2);
     if (window_visible)
     {
-        // always on top of other windows (display order also gives priority for mouse hovering)
-        // except when a popup or menu is open, so it never covers them
-        if (ImGui::GetCurrentContext()->OpenPopupStack.empty())
-            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        // always on top of other windows
+        ImGuiToolkit::KeepWindowOnTop();
 
         const bool save_menu_open = ImGui::IsPopupOpen("##LayoutSaveMenu");
         const bool start_menu_open = ImGui::IsPopupOpen("##LayoutStartMenu");
@@ -1884,8 +1882,8 @@ void UserInterface::RenderLayoutManager()
         // load at st[A]rt opens the start menu
         if (visible(ITEM_START)) {
             const int start = Settings::application.layout_at_start;
-            const std::string tip = "Load at start: " +
-                                    (start < 0 ? std::string("previous state") : "Layout " + std::to_string(start + 1));
+            const std::string tip = "Layout on start: " +
+                                    (start < 0 ? std::string("Previous state") : " " + std::to_string(start + 1));
             ImGui::SetCursorScreenPos(items[ITEM_START]);
             if (ImGuiToolkit::IconButton(ICON_FA_SIGN_IN_ALT, tip.c_str()))
                 ImGui::OpenPopup("##LayoutStartMenu");
@@ -1914,7 +1912,7 @@ void UserInterface::RenderLayoutManager()
         if (!save_menu_open)
             ImGui::SetNextWindowPos(items[ITEM_SAVE], ImGuiCond_Always, ImVec2(1.f, 0.f));
         if (ImGui::BeginPopup("##LayoutSaveMenu")) {
-            ImGui::MenuItem(ICON_FA_DOWNLOAD "  Save layout", NULL, false, false);
+            ImGui::MenuItem(ICON_FA_DOWNLOAD "  Save layout ", NULL, false, false);
             ImGui::Separator();
             ImGui::Spacing();
             // horizontal row of layout icons
@@ -1934,8 +1932,10 @@ void UserInterface::RenderLayoutManager()
         if (!start_menu_open)
             ImGui::SetNextWindowPos(items[ITEM_START], ImGuiCond_Always, ImVec2(1.f, 0.f));
         if (ImGui::BeginPopup("##LayoutStartMenu")) {
-            ImGui::MenuItem(ICON_FA_SIGN_IN_ALT "  Load at start", NULL, false, false);
+            ImGui::MenuItem(ICON_FA_SIGN_IN_ALT " On-start layout", NULL, false, false);
             ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::SameLine();
             // horizontal row of icons: previous state, then layouts (empty slots disabled)
             // current choice is shown toggled
             bool selected = Settings::application.layout_at_start < 0;
