@@ -28,6 +28,7 @@
 #include <vector>
 #include <map>
 #include <tuple>
+#include <filesystem>
 
 #ifdef WIN32
 #include <windows.h>
@@ -842,3 +843,54 @@ SystemToolkit::StderrSilencer::~StderrSilencer()
 }
 
 
+// true if path is a file that can be executed
+static bool is_executable_file(const std::string &path)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec))
+        return false;
+#ifdef WIN32
+    return true;
+#else
+    return access(path.c_str(), X_OK) == 0;
+#endif
+}
+
+std::string SystemToolkit::find_executable(const std::string& name)
+{
+    std::vector<std::string> candidates;
+
+    std::string dir = executable_directory();
+    if (!dir.empty()) {
+        if (dir.back() == PATH_SEP)
+            dir.pop_back();
+        const std::string sep(1, PATH_SEP);
+        // 1. next to the executable (installation, macOS bundle: Contents/MacOS)
+        candidates.push_back(dir + sep + name);
+        // 2. build tree: build/src/vimix -> build/tools/<name>/<name>
+        candidates.push_back(dir + sep + ".." + sep + "tools" + sep + name + sep + name);
+        // 3. macOS build tree: build/src/vimix.app/Contents/MacOS/vimix -> build/tools/<name>/<name>
+        candidates.push_back(dir + sep + ".." + sep + ".." + sep + ".." + sep + ".." + sep + "tools" + sep + name + sep + name);
+    }
+
+    // 4. in the PATH
+    const char *env = getenv("PATH");
+    if (env) {
+#ifdef WIN32
+        const char list_sep = ';';
+#else
+        const char list_sep = ':';
+#endif
+        std::stringstream ss(env);
+        std::string item;
+        while (std::getline(ss, item, list_sep))
+            if (!item.empty())
+                candidates.push_back(item + PATH_SEP + name);
+    }
+
+    for (const auto &c : candidates) {
+        if (is_executable_file(c))
+            return c;
+    }
+    return std::string();
+}

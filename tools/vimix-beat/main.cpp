@@ -19,6 +19,7 @@
 #include <gst/gst.h>
 #include <gst/app/gstappsink.h>
 #include <glib-unix.h>
+#include <unistd.h>
 
 #include <ableton/Link.hpp>
 
@@ -903,6 +904,17 @@ int main(int argc, char **argv)
     gst_object_unref(bus);
     g_unix_signal_add(SIGINT, on_signal, &app);
     g_unix_signal_add(SIGTERM, on_signal, &app);
+#ifdef __APPLE__
+    // no PR_SET_PDEATHSIG on macOS: quit if the parent (vimix) is gone (re-parented to launchd)
+    static const pid_t parent_pid = getppid();
+    g_timeout_add_seconds(1, [](gpointer data) -> gboolean {
+        if (getppid() != parent_pid) {
+            g_main_loop_quit(static_cast<App *>(data)->loop);
+            return G_SOURCE_REMOVE;
+        }
+        return G_SOURCE_CONTINUE;
+    }, &app);
+#endif
 
     if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
         g_printerr("Could not start capturing.\n");

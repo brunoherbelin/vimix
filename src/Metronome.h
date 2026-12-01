@@ -70,7 +70,8 @@ public:
 
     // Beat detection: an external program (vimix-beat) listens to an audio source,
     // detects the beat and sets the tempo and beat phase of the Link session.
-    // It is searched next to the vimix executable, then in ../tools/vimix-beat/, then in PATH.
+    // It is searched next to the vimix executable (Contents/MacOS in the macOS bundle), then in the build
+    // directory (tools/vimix-beat/), then in PATH (see SystemToolkit::find_executable).
     // It requires audio to be accepted in the settings (and Audio to be initialized before init()),
     // and Ableton Link to be enabled (disabling Link stops the beat detection).
     bool beatDetectionAvailable ();

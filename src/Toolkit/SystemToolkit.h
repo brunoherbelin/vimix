@@ -121,6 +121,14 @@ namespace SystemToolkit
     // try to open the file with system
     void open(const std::string& path);
 
+    // directory containing the running executable, with a trailing separator (empty if unknown)
+    // Platform specific: see linux/, osx/ and windows/ SystemToolkit_*.cpp
+    std::string executable_directory();
+
+    // find a program by name: next to the vimix executable (installation, macOS bundle),
+    // in the build tree (tools/<name>/), then in the PATH. Returns an empty string if not found.
+    std::string find_executable(const std::string& name);
+
     // try to execute a command
     void execute(const std::string& command);
 

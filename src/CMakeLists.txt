@@ -178,6 +178,8 @@ endif()
 
 IF(APPLE)
 
+    # Add macOS implementation of SystemToolkit (executable directory)
+    list(APPEND VMIX_SRCS ${CMAKE_SOURCE_DIR}/osx/SystemToolkit_macos.cpp)
     # Add macOS tablet input implementation
     list(APPEND VMIX_SRCS ${CMAKE_SOURCE_DIR}/osx/TabletInput_macos.mm)
     # Enable Objective-C++
@@ -188,6 +190,8 @@ IF(APPLE)
 
 ELSEIF(WIN32)
 
+    # Windows implementation of SystemToolkit (executable directory)
+    list(APPEND VMIX_SRCS ${CMAKE_SOURCE_DIR}/windows/SystemToolkit_win32.cpp)
     # Windows tablet input (no pressure support yet), and no freedesktop services
     list(APPEND VMIX_SRCS ${CMAKE_SOURCE_DIR}/windows/TabletInput_win32.cpp)
     # resources: manifest with the UTF-8 code page
@@ -195,6 +199,8 @@ ELSEIF(WIN32)
 
 ELSE(APPLE)
 
+    # Add Linux implementation of SystemToolkit (executable directory)
+    list(APPEND VMIX_SRCS ${CMAKE_SOURCE_DIR}/linux/SystemToolkit_linux.cpp)
 
     # Add Linux tablet input: selects at runtime XInput2 under X11 or the tablet
     # protocol under Wayland (each optional, see below)
@@ -443,6 +449,23 @@ IF(APPLE)
     message(STATUS "Install with frei0r plugins ${PKG_FREI0R_PLUGIN_DIR}")
     install(DIRECTORY "${PKG_FREI0R_PLUGIN_DIR}" DESTINATION "${plugin_dest_dir}" COMPONENT Runtime)
 
+    # install the vimix-beat plugin next to the vimix executable, if it was built
+    # (see USE_BEAT_DETECTOR in the top-level CMakeLists; its target is defined after
+    # this directory, so the binary is looked for in the build tree at install time)
+    set(VIMIX_BEAT_BINARY "${CMAKE_BINARY_DIR}/tools/vimix-beat/vimix-beat")
+    install(CODE "
+        if(EXISTS \"${VIMIX_BEAT_BINARY}\")
+            message(\"       - Adding vimix-beat to bundle...\")
+            file(INSTALL \"${VIMIX_BEAT_BINARY}\"
+                 DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CPACK_BUNDLE_NAME}/Contents/MacOS\"
+                 FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+        else()
+            message(\"       - vimix-beat not found (${VIMIX_BEAT_BINARY}), not added to bundle.\")
+        endif()
+        "
+        COMPONENT Runtime
+    )
+
     # package runtime fixup bundle
     set(APPS "\${CMAKE_INSTALL_PREFIX}/${CPACK_BUNDLE_NAME}")
 
@@ -467,6 +490,9 @@ IF(APPLE)
         endforeach()
         file(GLOB FREI0RPLUGINS \"\${CMAKE_INSTALL_PREFIX}/${plugin_dest_dir}/frei0r-1/*.so\")
         list(APPEND ALLPLUGINS \${FREI0RPLUGINS} )
+        if(EXISTS \"${APPS}/Contents/MacOS/vimix-beat\")
+            list(APPEND ALLPLUGINS \"${APPS}/Contents/MacOS/vimix-beat\")
+        endif()
         list(LENGTH ALLPLUGINS SIZE)
         message(\"       - Adding \${SIZE} plugins to bundle...\")
         include(BundleUtilities)
@@ -501,13 +527,16 @@ IF(APPLE)
                 list(LENGTH DEPENDENCIES SIZE)
                 message(\" - \${SIZE} dependency libraries signed.\")
                 message(\" - Signing executables in ${APPS}\")
+                set(EXECUTABLES \"${APPS}/Contents/MacOS/vimix\" \"${APPS}/Contents/Resources/gst-plugin-scanner\")
+                if(EXISTS \"${APPS}/Contents/MacOS/vimix-beat\")
+                    list(APPEND EXECUTABLES \"${APPS}/Contents/MacOS/vimix-beat\")
+                endif()
                 execute_process(COMMAND
                     codesign -vvv --force
                     --options runtime --timestamp
                     --entitlements \"${APPLE_CODESIGN_ENTITLEMENTS}\"
                     --sign \"${APPLE_CODESIGN_IDENTITY}\"
-                    \"${APPS}/Contents/MacOS/vimix\"
-                    \"${APPS}/Contents/Resources/gst-plugin-scanner\"
+                    \${EXECUTABLES}
                 )
                 message(\" - Signing bundle ${APPS}\")
                 execute_process(COMMAND

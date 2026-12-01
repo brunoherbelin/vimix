@@ -22,10 +22,14 @@
 #include <cmath>
 
 #include <glib.h>
-#ifdef __linux__
+#if defined(LINUX) || defined(APPLE)
+// the beat detector is a child process, managed with POSIX calls
+#define BEAT_POSIX
 #include <unistd.h>
 #include <signal.h>
 #include <sys/wait.h>
+#endif
+#ifdef LINUX
 #include <sys/prctl.h>
 #endif
 
@@ -45,6 +49,7 @@
 #include "Metronome.h"
 #include "Log.h"
 #include "Audio.h"
+#include "Toolkit/SystemToolkit.h"
 
 // Link does not accept a tempo lower than 20 BPM
 static const double kPauseTempo = 20.;
@@ -292,54 +297,23 @@ double Metronome::tempo() const
 //
 #define BEAT_DETECTOR_NAME "vimix-beat"
 
-// search the program, in this order:
-//  1. in the same directory as the vimix executable (installation, flatpak, snap)
-//  2. in ../tools/vimix-beat/ relative to it (build directory)
-//  3. in the PATH
-static std::string find_beat_detector()
-{
-    std::string found;
-
-#ifdef __linux__
-    char exe[4096];
-    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    if (len > 0) {
-        exe[len] = '\0';
-        gchar *dir = g_path_get_dirname(exe);
-        gchar *c1 = g_build_filename(dir, BEAT_DETECTOR_NAME, nullptr);
-        gchar *c2 = g_build_filename(dir, "..", "tools", BEAT_DETECTOR_NAME, BEAT_DETECTOR_NAME, nullptr);
-        if (g_file_test(c1, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(c1, G_FILE_TEST_IS_DIR))
-            found = c1;
-        else if (g_file_test(c2, G_FILE_TEST_IS_EXECUTABLE) && !g_file_test(c2, G_FILE_TEST_IS_DIR))
-            found = c2;
-        g_free(c1);
-        g_free(c2);
-        g_free(dir);
-    }
-    if (found.empty()) {
-        gchar *p = g_find_program_in_path(BEAT_DETECTOR_NAME);
-        if (p) {
-            found = p;
-            g_free(p);
-        }
-    }
-#endif
-
-    return found;
-}
-
-#ifdef __linux__
-// the beat detector must not survive vimix, even if it crashes
+#ifdef BEAT_POSIX
 static void beat_child_setup(gpointer)
 {
+#ifdef LINUX
+    // the beat detector must not survive vimix, even if it crashes
+    // (no equivalent on macOS: vimix-beat watches its parent process)
     prctl(PR_SET_PDEATHSIG, SIGTERM);
+#endif
 }
 #endif
 
 bool Metronome::beatDetectionAvailable ()
 {
     if (!beat_searched_) {
-        beat_binary_ = find_beat_detector();
+        // search the program next to the vimix executable (installation, flatpak, snap, macOS bundle),
+        // in the build directory (tools/vimix-beat/), then in the PATH
+        beat_binary_ = SystemToolkit::find_executable(BEAT_DETECTOR_NAME);
         beat_searched_ = true;
         if (beat_binary_.empty())
             Log::Info("Beat detection not available (program '%s' not found).", BEAT_DETECTOR_NAME);
@@ -351,7 +325,7 @@ bool Metronome::beatDetectionAvailable ()
 
 bool Metronome::beatDetection ()
 {
-#ifdef __linux__
+#ifdef BEAT_POSIX
     if (beat_pid_ > 0) {
         int status = 0;
         pid_t r = waitpid(beat_pid_, &status, WNOHANG);
@@ -368,7 +342,7 @@ bool Metronome::beatDetection ()
 
 void Metronome::setBeatDetection (bool on)
 {
-#ifdef __linux__
+#ifdef BEAT_POSIX
     // (re)start requires to stop first
     if (beat_pid_ > 0) {
         kill(beat_pid_, SIGTERM);

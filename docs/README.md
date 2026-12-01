@@ -135,12 +135,10 @@ Minimum:
 
     brew install cmake pkgconf libpng glfw gstreamer icu4c
 
-Rrecommended:
+Recommended:
 
-    brew install frei0r onnxruntime
+    brew install frei0r onnxruntime aubio
 
 Optionnal (will be compiled if not installed):
 
-    brew install glm tinyxml2 
-
-
+    brew install glm tinyxml2
