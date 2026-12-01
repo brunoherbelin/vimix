@@ -739,7 +739,8 @@ void mprisStart(const std::string &identity, const std::string &desktop_entry)
         }
         g_dbus_node_info_unref(node);
 
-        const std::string name = MPRIS_BUS_NAME + mpris_.identity;
+        // bus name after the desktop entry
+        const std::string name = MPRIS_BUS_NAME + mpris_.desktop_entry;
         g_bus_own_name_on_connection(portal_.bus, name.c_str(), G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
             [](GDBusConnection *, const gchar *name, gpointer) {
 #ifdef FREEDESKTOPTOOLKIT_DEBUG
