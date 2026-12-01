@@ -37,12 +37,18 @@
     <mediatype>application/x-vimix-playlist</mediatype>
   </provides>
   <releases>
-    <release version="0.9.3" date="2026-10-29">
-      <description>
-      <p>Version 0.9.3</p>
-      </description>
-      <url>https://github.com/brunoherbelin/vimix/releases/tag/0.9.3</url>
-    </release>
+      <release version="0.9.4" date="2026-12-01">
+        <description>
+        <p>Version 0.9.4</p>
+        </description>
+        <url>https://github.com/brunoherbelin/vimix/releases/tag/0.9.4</url>
+      </release>
+      <release version="0.9.3" date="2026-10-29">
+        <description>
+        <p>Version 0.9.3</p>
+        </description>
+        <url>https://github.com/brunoherbelin/vimix/releases/tag/0.9.3</url>
+      </release>
     <release version="0.9.2a" date="2026-10-03">
       <description>
       <p>Version 0.9.2a</p>

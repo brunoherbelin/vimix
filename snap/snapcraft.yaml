@@ -1,6 +1,6 @@
 name: vimix
 base: core26
-version: '0.9.3'
+version: '0.9.4'
 summary: Video live mixer
 title: vimix
 description: |
