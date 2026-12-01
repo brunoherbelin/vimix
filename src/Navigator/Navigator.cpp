@@ -289,6 +289,9 @@ void Navigator::discardPannel()
 
 void Navigator::Render()
 {
+    // all windows of the navigator (left bar, pannels) are brought to front together
+    const int window_group = ImGuiToolkit::BeginWindowGroup();
+
     std::tuple<std::string, std::string, Source *> tooltip = {"", "", nullptr};
     static uint _timeout_tooltip = 0;
 
@@ -741,6 +744,7 @@ void Navigator::Render()
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar();
 
+    ImGuiToolkit::EndWindowGroup(window_group);
 }
 
 void Navigator::RenderViewOptions(uint *timeout, const ImVec2 &pos, const ImVec2 &size)

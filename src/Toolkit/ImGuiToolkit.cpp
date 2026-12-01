@@ -134,6 +134,53 @@ void ImGuiToolkit::KeepWindowOnTop()
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 }
 
+int ImGuiToolkit::BeginWindowGroup()
+{
+    // windows are numbered in order of Begin within the frame
+    return GImGui->WindowsActiveCount;
+}
+
+void ImGuiToolkit::EndWindowGroup(int group)
+{
+    ImGuiContext& g = *GImGui;
+
+    // normal windows (not child, popup or tooltip) shown in this or previous frame
+    auto is_normal = [&](ImGuiWindow *w) {
+        return !(w->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip))
+               && (w->Active || w->WasActive);
+    };
+    // members of the group: normal windows begun this frame since BeginWindowGroup
+    auto in_group = [&](ImGuiWindow *w) {
+        return is_normal(w) && w->LastFrameActive == g.FrameCount
+               && w->BeginOrderWithinContext >= group && w->BeginOrderWithinContext < g.WindowsActiveCount;
+    };
+
+    // only if the focused window is in the group
+    ImGuiWindow *focus = g.NavWindow ? g.NavWindow->RootWindow : nullptr;
+    if (focus == nullptr || !in_group(focus))
+        return;
+
+    // is there another window in display order between the lowest window of the group and the focused one?
+    bool covered = false;
+    bool group_found = false;
+    for (int i = 0; i < g.Windows.Size && g.Windows[i] != focus; ++i) {
+        if (in_group(g.Windows[i]))
+            group_found = true;
+        else if (group_found && is_normal(g.Windows[i]))
+            covered = true;
+    }
+
+    // bring all windows of the group to front, keeping their relative order
+    if (covered) {
+        ImVector<ImGuiWindow*> members;
+        for (int i = 0; i < g.Windows.Size; ++i)
+            if (in_group(g.Windows[i]))
+                members.push_back(g.Windows[i]);
+        for (int i = 0; i < members.Size; ++i)
+            ImGui::BringWindowToDisplayFront(members[i]);
+    }
+}
+
 bool ImGuiToolkit::ButtonSwitch(const char* label, bool* toggle, const char* tooltip, bool enabled)
 {
     bool ret = false;

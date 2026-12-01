@@ -71,6 +71,10 @@ namespace ImGuiToolkit
     // keep the current window on top of other windows (to call between Begin and End)
     // (display order also gives priority for mouse hovering), except when a popup is open
     void KeepWindowOnTop();
+    // windows begun between BeginWindowGroup() and EndWindowGroup() behave as one for display order:
+    // when one of them is focused (e.g. clicked), the others are brought to front with it
+    int  BeginWindowGroup();
+    void EndWindowGroup(int group);
     bool TextButton    (const char* text, const char *tooltip = nullptr, const char *shortcut = nullptr);
 
     // tooltip and mouse over help
