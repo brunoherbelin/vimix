@@ -22,9 +22,21 @@ Copyright 2026 Bruno Herbelin
     $ snap connections vimix
     ```
     
--   Git Merge Beta into origin/master
+-   Git Merge Beta into origin/master (fast-forward: master catches up with beta; beta is left untouched, keep working on it)
     
--   Git push origin/master
+    ```bash
+    $ git fetch origin
+    $ git push origin beta:master
+    ```
+    
+    Refused if not a fast-forward (i.e. master has commits beta lacks, e.g. a hotfix made on master). In that case, merge master back into beta first, then retry:
+    
+    ```bash
+    $ git switch beta
+    $ git merge origin/master
+    $ git push origin beta
+    $ git push origin beta:master
+    ```
     
 -   Create Release & Tag in [https://github.com/brunoherbelin/vimix](https://github.com/brunoherbelin/vimix). Document new features and major bugfixes
     
