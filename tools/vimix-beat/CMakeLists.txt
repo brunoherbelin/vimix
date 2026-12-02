@@ -41,6 +41,11 @@ else()
     message(STATUS "vimix-beat: aubio not found, using GStreamer bpmdetect only (apt install libaubio-dev)")
 endif()
 
-install(TARGETS vimix-beat
-        CONFIGURATIONS Release RelWithDebInfo
-        RUNTIME DESTINATION bin COMPONENT Runtime)
+# Not on macOS when built as part of vimix: src/CMakeLists.txt copies vimix-beat
+# inside vimix.app (where it is signed); a second unsigned copy in bin/ would end
+# up in the DMG and make notarization fail.
+if(NOT APPLE OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    install(TARGETS vimix-beat
+            CONFIGURATIONS Release RelWithDebInfo
+            RUNTIME DESTINATION bin COMPONENT Runtime)
+endif()

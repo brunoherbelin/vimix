@@ -50,12 +50,27 @@ message("Step 2: Submitting to Apple notarization service (this may take several
 execute_process(
     COMMAND xcrun notarytool submit "${DMG_PATH}" --keychain-profile "${KEYCHAIN_PROFILE}" --wait --progress
     RESULT_VARIABLE RESULT
+    OUTPUT_VARIABLE SUBMIT_OUTPUT
+    ERROR_VARIABLE SUBMIT_OUTPUT
+    ECHO_OUTPUT_VARIABLE
+    ECHO_ERROR_VARIABLE
     COMMAND_ECHO STDOUT
 )
-if(NOT RESULT EQUAL 0)
-    message(FATAL_ERROR "Notarization submission failed")
+
+# notarytool can exit with 0 even if Apple rejects the file: check the status
+if(NOT RESULT EQUAL 0 OR NOT SUBMIT_OUTPUT MATCHES "\n[ \t]*status: Accepted")
+    # print Apple's log, which lists the reasons of the rejection
+    if(SUBMIT_OUTPUT MATCHES "id: ([0-9a-fA-F-]+)")
+        message("")
+        message("Notarization log:")
+        execute_process(
+            COMMAND xcrun notarytool log "${CMAKE_MATCH_1}" --keychain-profile "${KEYCHAIN_PROFILE}"
+            COMMAND_ECHO STDOUT
+        )
+    endif()
+    message(FATAL_ERROR "Notarization failed (status is not 'Accepted')")
 endif()
-message("Notarization completed.")
+message("Notarization accepted.")
 
 # Step 3: Staple the ticket
 message("")
