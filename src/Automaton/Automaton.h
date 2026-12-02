@@ -143,6 +143,8 @@ public:
     // grips >= 0 are the control points; buttons are clicked, not dragged
     enum { GRIP_NONE = -1, GRIP_MOVE = -2, GRIP_MOVER = -3, GRIP_ADD_KEY = -4, GRIP_REMOVE_KEY = -5 };
     virtual int pick (glm::vec2 p) const;
+    // any part of the drawing under point (grips, lines, shapes), to select the automaton
+    virtual bool touched (glm::vec2 p) const { return pick(p) != GRIP_NONE; }
     // move grip by delta, from the stored controls (at the start of grab)
     void grab (int grip, const std::vector<glm::vec2> &stored, glm::vec2 delta);
     inline void hover (int grip) { hover_ = grip; }
@@ -174,9 +176,13 @@ protected:
     void changeMode (bool loop, bool sync);
 
     // utilities to replace a line in a group, or to set its path (same number of points)
-    static LineStrip *replaceLine (Group *parent, LineStrip *line, const std::vector<glm::vec2> &path,
-                                   float width, float alpha, bool loop = false);
+    // (a line replaced keeps its color and width, a new line is given width and alpha)
+    LineStrip *replaceLine (Group *parent, LineStrip *line, const std::vector<glm::vec2> &path,
+                            float width, float alpha, bool loop = false) const;
     static void setLine (LineStrip *line, const std::vector<glm::vec2> &path);
+    // width of a line, independent of the zoom of the view (like grips, see animate);
+    // a main line is thinner if the automaton is not selected (highlighted)
+    void setLineWidth (LineStrip *line, float width, bool main = false) const;
     // color of the drawing of the automaton
     glm::vec4 color (float alpha) const;
 

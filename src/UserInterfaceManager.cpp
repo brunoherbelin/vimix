@@ -895,6 +895,8 @@ void UserInterface::handleMouse()
                         navigator.discardPannel();
                         // clear selection
                         Mixer::selection().clear();
+                        // unselect kinetic
+                        automatons->setSelected(nullptr);
                     }
                 }
             }

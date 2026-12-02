@@ -76,6 +76,7 @@ public:
     void showLinking (bool on, glm::vec2 to = glm::vec2(0.f));
 
     int pick (glm::vec2 p) const override;
+    bool touched (glm::vec2 p) const override;
     void accept (Visitor &v) override;
 
 protected:
@@ -89,6 +90,9 @@ protected:
 
     glm::vec2 mover_;
     std::list<AutomatonLink> links_;
+    // polyline of the path (as drawn)
+    std::vector<glm::vec2> path_;
+    bool path_loop_;
 
     // scene
     Symbol *mover_node_;

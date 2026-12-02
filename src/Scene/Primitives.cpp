@@ -671,8 +671,7 @@ void LineStrip::init()
 
 void LineStrip::updatePath()
 {
-    if (!vao_)
-        return;
+    // NB: points are recomputed even if not initialized yet (used by init)
 
     // redo points_ array
     points_.clear();
@@ -690,11 +689,13 @@ void LineStrip::updatePath()
     }
 
     // bind the vertex array and change the point coordinates
-    glBindVertexArray( vao_ );
-    glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::vec3) * points_.size(), &points_[0] );
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    if (vao_) {
+        glBindVertexArray( vao_ );
+        glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer_);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::vec3) * points_.size(), &points_[0] );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
+    }
 
     // reset and compute AxisAlignedBoundingBox
     GlmToolkit::AxisAlignedBoundingBox b;
@@ -764,8 +765,7 @@ LineLoop::LineLoop(const std::vector<glm::vec2> &path, float linewidth, Shader *
 
 void LineLoop::updatePath()
 {
-    if (!vao_)
-        return;
+    // NB: points are recomputed even if not initialized yet (used by init)
 
     glm::vec3 begin;
     glm::vec3 end;
@@ -799,11 +799,13 @@ void LineLoop::updatePath()
     points_.push_back( end - perp * linewidth_ );
 
     // bind the vertex array and change the point coordinates
-    glBindVertexArray( vao_ );
-    glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::vec3) * points_.size(), &points_[0] );
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    if (vao_) {
+        glBindVertexArray( vao_ );
+        glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer_);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glm::vec3) * points_.size(), &points_[0] );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
+    }
 
     // re-compute AxisAlignedBoundingBox
     bbox_.extend(points_);

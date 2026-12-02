@@ -201,21 +201,21 @@
 #define AUTOMATON_GRIP_PICK          0.06f  // radius around control points (diamonds of GRIP_SIZE)
 #define AUTOMATON_MOVE_PICK          0.07f  // radius around the center (square of 0.057)
 #define AUTOMATON_GRIP_HOVER_SCALE   1.3f   // grips under the cursor are bigger
-#define AUTOMATON_GRIP_BORDER    1.3f   // border around marked grips (relative to grip size)
+#define AUTOMATON_GRIP_BORDER        1.5f   // border around marked grips (relative to grip size)
 #define AUTOMATON_MOVER_SIZE         0.07f
 #define AUTOMATON_MOVER_PICK         0.08f  // radius around the moving circle of paths (of MOVER_SIZE)
 #define AUTOMATON_MOVER_HOVER_SCALE  1.2f
 #define AUTOMATON_LINK_POINT_SIZE    0.02f  // point at the end of link lines, on the source
 #define AUTOMATON_KEY_BUTTON_SIZE    0.06f  // buttons to add / remove key points of free paths
 #define AUTOMATON_KEY_BUTTON_PICK    0.07f
+#define AUTOMATON_LINE_PICK          0.03f  // distance to lines to touch an automaton (to select it)
 #define AUTOMATON_KEY_BUTTON_AHEAD   0.16f  // distance of buttons after the end point (along the path)
-#define AUTOMATON_KEY_BUTTON_SIDE    0.07f // distance of buttons on each side of the path
-// Width of lines (in pixels)
-#define AUTOMATON_LINE_WIDTH         3.0f   // path of path automatons
-#define AUTOMATON_LINE_WIDTH_MOTION  (AUTOMATON_LINE_WIDTH * 1.6f) // moving lines of field automatons (heart ring, rift lines)
+#define AUTOMATON_KEY_BUTTON_SIDE    0.07f  // distance of buttons on each side of the path
+#define AUTOMATON_LINE_WIDTH         6.0f   // path of path automatons
+#define AUTOMATON_LINE_WIDTH_MOTION  (AUTOMATON_LINE_WIDTH * 1.2f) // moving lines of field automatons (heart ring, rift lines)
 #define AUTOMATON_LINE_WIDTH_GUIDE   (AUTOMATON_LINE_WIDTH * 0.8f) // limits of field automatons (heart max ring, rift axis)
-#define AUTOMATON_LINE_WIDTH_LINK    (AUTOMATON_LINE_WIDTH * 0.8f)  // lines from mover to linked sources
-// Opacity of drawings [0 1]
+#define AUTOMATON_LINE_WIDTH_LINK    (AUTOMATON_LINE_WIDTH * 0.6f) // lines from mover to linked sources
+#define AUTOMATON_LINE_UNSELECTED    0.5f   // main lines (path, ring, rift lines) are thinner when not selected
 #define AUTOMATON_ALPHA_PATH         0.8f
 #define AUTOMATON_ALPHA_MOVER        1.0f
 #define AUTOMATON_ALPHA_MOTION       0.9f   // moving lines of field automatons

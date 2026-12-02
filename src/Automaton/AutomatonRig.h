@@ -143,8 +143,7 @@ private:
     // (returns false if the source is not linked)
     bool rebase (Source *s, View::Mode m);
     // update the end points of the lines drawn for the links to a source
-    // (handles: compute points of handles from the current pose of the source)
-    void updateTargets (Source *s, View::Mode m, bool handles);
+    void updateTargets (Source *s, View::Mode m, bool handles, PathAutomaton *only = nullptr);
     void compose (Source *s, View::Mode m, RestPose &p);
     bool userGrabbing (Source *s, View::Mode m) const;
     bool pickTarget (View *view, glm::vec2 screen, uint viewspace, AutomatonLink &link, std::string &label) const;

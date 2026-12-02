@@ -447,7 +447,7 @@ void AutomatonRig::setEnabled (Automaton *a, bool on)
     a->setEnabled(on);
 }
 
-void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles)
+void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles, PathAutomaton *only)
 {
     Node *node = s->group(m);
 
@@ -472,7 +472,7 @@ void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles)
     }
 
     for (auto a : automatons_) {
-        if (a->mode() != m)
+        if (a->mode() != m || (only != nullptr && a != only))
             continue;
         if (PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a)) {
             for (auto &l : pa->links()) {
@@ -789,8 +789,21 @@ void AutomatonRig::update ()
 
     // draw links
     for (auto a : automatons_) {
-        if (PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a))
-            pa->updateLinks();
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr)
+            continue;
+        // links of an automaton not acting (disabled), or to sources not composed
+        // nor grabbed above, follow the sources where they are
+        std::set<uint64_t> done;
+        for (auto &l : pa->links()) {
+            auto s = sources.find(l.source);
+            if (s == sources.end() || !done.insert(l.source).second)
+                continue;
+            auto p = poses_.find( PoseKey(l.source, (int) pa->mode()) );
+            if (!pa->active() || p == poses_.end() || (p->second.source == nullptr && !p->second.frozen))
+                updateTargets(s->second, pa->mode(), true, pa);
+        }
+        pa->updateLinks();
     }
 }
 
@@ -890,6 +903,7 @@ bool AutomatonRig::pick (View *view, glm::vec2 screen)
         candidates.push_front(sel);
     }
 
+    // grab a grip of an editable automaton (its ViewSpace is the only one shown)
     for (auto a : candidates) {
         if (a->mode() != view->mode() || a->parent() == nullptr || !a->visible() || !a->interactive())
             continue;
@@ -900,6 +914,20 @@ bool AutomatonRig::pick (View *view, glm::vec2 screen)
             grab_.from = p;
             grab_.stored = a->controls();
             selected_ = a->id();
+            return true;
+        }
+    }
+
+    // a clic on any part of an automaton selects it (the clic is used for this:
+    // nothing is grabbed). If not editable (several ViewSpaces shown), only its
+    // ViewSpace is shown, to edit it
+    for (auto a : candidates) {
+        if (a->mode() != view->mode() || a->parent() == nullptr || !a->visible())
+            continue;
+        if (a->touched(p)) {
+            selected_ = a->id();
+            if (!a->interactive())
+                session_->setViewSpaces( 1u << a->viewSpace() );
             return true;
         }
     }
@@ -1064,6 +1092,7 @@ View::Cursor AutomatonRig::over (View *view, glm::vec2 screen)
     for (auto it = automatons_.rbegin(); it != automatons_.rend(); ++it) {
         Automaton *a = *it;
         int g = Automaton::GRIP_NONE;
+        // grips of editable automatons only
         if (!found && a->mode() == view->mode() && a->parent() != nullptr && a->visible() && a->interactive())
             g = a->pick(p);
         a->hover(g);
@@ -1083,6 +1112,17 @@ View::Cursor AutomatonRig::over (View *view, glm::vec2 screen)
                 // one cycle is played (or played again), never paused (see doubleclic)
                 const bool play = !a->loop() || a->paused() || a->pausing();
                 ret.info += play ? "\n   (double clic to play)" : "\n   (double clic to pause)";
+            }
+        }
+    }
+
+    // any part of an automaton can be clicked to select it (see pick), without info
+    if (!found) {
+        for (auto it = automatons_.rbegin(); it != automatons_.rend(); ++it) {
+            Automaton *a = *it;
+            if (a->mode() == view->mode() && a->parent() != nullptr && a->visible() && a->touched(p)) {
+                ret.type = View::Cursor_Hand;
+                break;
             }
         }
     }

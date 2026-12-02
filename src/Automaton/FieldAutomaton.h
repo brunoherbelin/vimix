@@ -36,6 +36,7 @@ public:
     float curve (float u) const override;
     std::vector<float> events () const override;
     glm::vec2 push (glm::vec2 p) const override;
+    bool touched (glm::vec2 p) const override;
 
 protected:
     void motion () override;
@@ -68,6 +69,7 @@ public:
     float curve (float u) const override;
     std::vector<float> events () const override;
     glm::vec2 push (glm::vec2 p) const override;
+    bool touched (glm::vec2 p) const override;
 
 protected:
     void motion () override;

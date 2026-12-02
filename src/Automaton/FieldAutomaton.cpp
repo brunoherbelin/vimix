@@ -18,6 +18,7 @@
 **/
 
 #include <algorithm>
+#include <cmath>
 
 #include "defines.h"
 #include "Scene/Scene.h"
@@ -91,7 +92,9 @@ void HeartAutomaton::motion ()
     radius_ = r0 + (maxRadius() - r0) * wave(float(progress_), shape_);
     setLine(ring_, circle(controls_[0], radius_));
     ring_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
+    setLineWidth(ring_, AUTOMATON_LINE_WIDTH_MOTION, true);
     max_ring_->shader()->color = color(AUTOMATON_ALPHA_GUIDE);
+    setLineWidth(max_ring_, AUTOMATON_LINE_WIDTH_GUIDE);
     disk_->shader()->color = color(AUTOMATON_ALPHA_FILL);
 }
 
@@ -103,6 +106,15 @@ glm::vec2 HeartAutomaton::push (glm::vec2 p) const
         return p;
     // the others are pushed out of the ring
     return pushRadial(p, controls_[0], radius_);
+}
+
+bool HeartAutomaton::touched (glm::vec2 p) const
+{
+    // the disk, the beating ring or the maximum ring
+    const float d = glm::distance(p, controls_[0]);
+    const float tolerance = AUTOMATON_LINE_PICK * uiscale_;
+    return Automaton::touched(p) || d < innerRadius()
+           || std::abs(d - radius_) < tolerance || std::abs(d - maxRadius()) < tolerance;
 }
 
 float HeartAutomaton::curve (float u) const
@@ -177,7 +189,10 @@ void RiftAutomaton::motion ()
     setLine(line_b_, { controls_[0] - d - n, controls_[1] - n });
     line_a_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
     line_b_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
+    setLineWidth(line_a_, AUTOMATON_LINE_WIDTH_MOTION, true);
+    setLineWidth(line_b_, AUTOMATON_LINE_WIDTH_MOTION, true);
     axis_->shader()->color = color(AUTOMATON_ALPHA_GUIDE);
+    setLineWidth(axis_, AUTOMATON_LINE_WIDTH_GUIDE);
 }
 
 glm::vec2 RiftAutomaton::push (glm::vec2 p) const
@@ -185,6 +200,19 @@ glm::vec2 RiftAutomaton::push (glm::vec2 p) const
     const glm::vec2 u = direction();
     return pushRift(p, controls_[0], std::atan2(u.y, u.x),
                     glm::distance(controls_[0], controls_[1]), gap_);
+}
+
+bool RiftAutomaton::touched (glm::vec2 p) const
+{
+    // the axis or the two lines (as drawn in motion)
+    const glm::vec2 d = controls_[1] - controls_[0];
+    const glm::vec2 u = direction();
+    const glm::vec2 n = glm::vec2(-u.y, u.x) * std::max(gap_, 1e-4f);
+    const float tolerance = AUTOMATON_LINE_PICK * uiscale_;
+    return Automaton::touched(p)
+           || distanceToPath(p, { controls_[0] - d, controls_[1] }) < tolerance
+           || distanceToPath(p, { controls_[0] - d + n, controls_[1] + n }) < tolerance
+           || distanceToPath(p, { controls_[0] - d - n, controls_[1] - n }) < tolerance;
 }
 
 float RiftAutomaton::curve (float u) const

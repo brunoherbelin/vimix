@@ -567,11 +567,13 @@ static std::vector<glm::vec2> linePath (const std::vector<glm::vec2> &path)
 }
 
 LineStrip *Automaton::replaceLine (Group *parent, LineStrip *line, const std::vector<glm::vec2> &path,
-                                   float width, float alpha, bool loop)
+                                   float width, float alpha, bool loop) const
 {
     glm::vec4 c(COLOR_AUTOMATON, alpha);
+    width *= uiscale_;
     if (line) {
         c = line->shader()->color;
+        width = line->lineWidth();
         parent->detach(line);
         delete line;
     }
@@ -586,4 +588,12 @@ void Automaton::setLine (LineStrip *line, const std::vector<glm::vec2> &path)
 {
     if (line)
         line->changePath( linePath(path) );
+}
+
+void Automaton::setLineWidth (LineStrip *line, float width, bool main) const
+{
+    const float w = width * uiscale_ * (main && !highlight_ ? AUTOMATON_LINE_UNSELECTED : 1.f);
+    // (the line is rebuilt when its width changes: when zooming or selecting)
+    if (line && std::abs(line->lineWidth() - w) > 1e-3f * w)
+        line->setLineWidth(w);
 }

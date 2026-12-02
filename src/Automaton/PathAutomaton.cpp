@@ -44,7 +44,7 @@ bool AutomatonLink::sameElement (const AutomatonLink &other) const
 //
 
 PathAutomaton::PathAutomaton (View::Mode m, uint64_t id) : Automaton(m, id),
-    mover_(0.f), path_node_(nullptr), linking_line_(nullptr)
+    mover_(0.f), path_loop_(false), path_node_(nullptr), linking_line_(nullptr)
 {
     links_node_ = new Group;
     links_node_->translation_.z = 0.01f;
@@ -68,6 +68,12 @@ int PathAutomaton::pick (glm::vec2 p) const
     return Automaton::pick(p);
 }
 
+bool PathAutomaton::touched (glm::vec2 p) const
+{
+    return Automaton::touched(p)
+           || AutomatonMath::distanceToPath(p, path_, path_loop_) < AUTOMATON_LINE_PICK * uiscale_;
+}
+
 void PathAutomaton::setMover (glm::vec2 p)
 {
     mover_ = p;
@@ -76,8 +82,10 @@ void PathAutomaton::setMover (glm::vec2 p)
     mover_node_->translation_ = glm::vec3(p, 0.04f);
     mover_node_->scale_ = glm::vec3(s, s, 1.f);
     mover_node_->color = color(AUTOMATON_ALPHA_MOVER);
-    if (path_node_)
+    if (path_node_) {
         path_node_->shader()->color = color(AUTOMATON_ALPHA_PATH);
+        setLineWidth(path_node_, AUTOMATON_LINE_WIDTH, true);
+    }
 
     // links follow the mover
     updateLinks();
@@ -85,6 +93,8 @@ void PathAutomaton::setMover (glm::vec2 p)
 
 void PathAutomaton::setPath (const std::vector<glm::vec2> &path, bool loop)
 {
+    path_ = path;
+    path_loop_ = loop;
     path_node_ = replaceLine(root_, path_node_, path, AUTOMATON_LINE_WIDTH, AUTOMATON_ALPHA_PATH, loop);
     path_node_->translation_.z = 0.02f;
 }
@@ -154,6 +164,7 @@ void PathAutomaton::updateLinks ()
         link_lines_[i]->visible_ = l->active;
         setLine(link_lines_[i], { mover_, l->target });
         link_lines_[i]->shader()->color = color(AUTOMATON_ALPHA_LINK);
+        setLineWidth(link_lines_[i], AUTOMATON_LINE_WIDTH_LINK);
         // handle icons have the size of the handles on sources
         const float s = (l->handle < 0 ? AUTOMATON_LINK_POINT_SIZE / AUTOMATON_MESH_POINT_SIZE : 1.f) * uiscale_;
         link_points_[i]->visible_ = l->active;
@@ -169,6 +180,7 @@ void PathAutomaton::showLinking (bool on, glm::vec2 to)
     if (on) {
         setLine(linking_line_, { mover_, to });
         linking_line_->shader()->color = glm::vec4(COLOR_AUTOMATON, AUTOMATON_ALPHA_LINKING);
+        setLineWidth(linking_line_, AUTOMATON_LINE_WIDTH);
     }
 }
 

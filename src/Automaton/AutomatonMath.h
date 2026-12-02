@@ -92,6 +92,9 @@ glm::vec2 pushRadial (glm::vec2 p, glm::vec2 center, float radius);
 // (a point exactly on the axis is pushed on the positive side)
 glm::vec2 pushRift (glm::vec2 p, glm::vec2 center, float angle, float halflength, float halfgap);
 
+// Distance from a point to a polyline (closed if loop)
+float distanceToPath (glm::vec2 p, const std::vector<glm::vec2> &path, bool loop = false);
+
 }
 
 #endif // AUTOMATONMATH_H

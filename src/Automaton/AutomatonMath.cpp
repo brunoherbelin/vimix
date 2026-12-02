@@ -18,6 +18,7 @@
 **/
 
 #include <cmath>
+#include <limits>
 #include <algorithm>
 
 #include "AutomatonMath.h"
@@ -246,6 +247,23 @@ glm::vec2 pushRift (glm::vec2 p, glm::vec2 center, float angle, float halflength
     // place on the border, on its side
     const float target = side < 0.f ? -halfgap : halfgap;
     return p + normal * (target - side);
+}
+
+float distanceToPath (glm::vec2 p, const std::vector<glm::vec2> &path, bool loop)
+{
+    if (path.empty())
+        return std::numeric_limits<float>::max();
+    float d = glm::distance(p, path.front());
+    const size_t n = path.size();
+    const size_t segments = loop && n > 2 ? n : n - 1;
+    for (size_t i = 0; i < segments; ++i) {
+        const glm::vec2 a = path[i];
+        const glm::vec2 ab = path[(i + 1) % n] - a;
+        const float l2 = glm::dot(ab, ab);
+        const float t = l2 > 0.f ? glm::clamp(glm::dot(p - a, ab) / l2, 0.f, 1.f) : 0.f;
+        d = std::min(d, glm::distance(p, a + t * ab));
+    }
+    return d;
 }
 
 }
