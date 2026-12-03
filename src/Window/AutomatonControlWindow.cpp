@@ -865,7 +865,7 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
                 ImGui::PushID(k++);
                 Source *s = Mixer::manager().findSource(l.source);
                 const std::string item = (s ? std::string(s->initials()) + " - " + s->name() : std::string("(missing source)"))
-                                         + "  (" + AutomatonRig::linkLabel(l) + ")";
+                                         + "  (" + AutomatonRig::linkLabel(l, pa->mode()) + ")";
                 if (ImGui::MenuItem(item.c_str(), nullptr, true)) {
                     to_remove = l;
                     remove = true;

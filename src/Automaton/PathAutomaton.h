@@ -10,8 +10,9 @@
 /**
  * @brief The AutomatonLink attaches an element of a source to the moving part of a PathAutomaton
  *
- * The element is either the source itself (moved as a whole) or one of its
- * handles in the Geometry view (resize, rotate, crop, etc.).
+ * The element is either the source itself (moved as a whole), one of its
+ * handles in the Geometry view (resize, rotate, crop, etc.), or a mixing group
+ * in the Mixing view.
  * The displacement of the element is the displacement of the moving part of
  * the automaton since the link was established (mover - anchor).
  */
@@ -22,7 +23,8 @@ struct AutomatonLink
     int handle = -1;
     // handle picked: its corner (rounded picking point), the picking point in handle
     // coordinates, and the point clicked in source coordinates (NB: rotation and scale
-    // handles are grabbed on their corner of the source instead, see AutomatonRig)
+    // handles are grabbed on their corner of the source instead, see AutomatonRig;
+    // in Mixing view, point is where the rotation icon of the group was clicked)
     glm::vec2 corner = glm::vec2(0.f);
     glm::vec2 pick = glm::vec2(0.f);
     glm::vec2 point = glm::vec2(0.f);

@@ -277,6 +277,56 @@ static glm::vec2 applyHandle (Source *s, const AutomatonPose &base, const Automa
 }
 
 //
+// Mixing groups in the Mixing view
+//
+// A link of a path automaton on a source of a mixing group acts on the whole group
+// (the locked sources of the group stay in place, as with MixingGroup):
+// - link on the source: the group is translated (as MixingGroup::ACTION_GRAB_ALL)
+// - link on the rotation icon of the group (Handles::ROTATE): the source is moved, and
+//   the group rotates and scales around its center (as MixingGroup::ACTION_ROTATE_ALL).
+//   A group can be rotated by only one link (the first one acting).
+// A link on a source not in a group moves the source.
+// An automaton links only one element of a group (or of a source alone); this is
+// checked when linking, and links of an automaton to sources grouped later are removed
+// (except the first).
+//
+
+static bool isMixingGroupRotation (const AutomatonLink &l, View::Mode m)
+{
+    return m == View::MIXING && l.handle == Handles::ROTATE;
+}
+
+// the source of given id is s, or is in the group of s
+static bool sameMixingGroup (Source *s, uint64_t id)
+{
+    if (s->id() == id)
+        return true;
+    if (MixingGroup *g = s->mixingGroup()) {
+        for (auto it = g->begin(); it != g->end(); ++it)
+            if ((*it)->id() == id)
+                return true;
+    }
+    return false;
+}
+
+// similarity centered on the origin, mapping 'from' to 'to', applied on v
+// (as complex numbers: v * to / from)
+static glm::vec2 similarity (glm::vec2 v, glm::vec2 from, glm::vec2 to)
+{
+    const float n = glm::dot(from, from);
+    if (n < 1e-12f)
+        return v;
+    const glm::vec2 q( glm::dot(to, from) / n, (to.y * from.x - to.x * from.y) / n );
+    return glm::vec2( v.x * q.x - v.y * q.y, v.x * q.y + v.y * q.x );
+}
+
+// transform of the node of a source in a view (from source to scene coordinates)
+static glm::mat4 nodeTransform (const Node *node)
+{
+    return GlmToolkit::transform(node->translation_, node->rotation_, node->scale_);
+}
+
+//
 // AutomatonRig
 //
 
@@ -480,6 +530,9 @@ void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles, PathAut
                     continue;
                 if (l.handle < 0)
                     l.target = position;
+                // rotation icon of mixing group: where it was clicked
+                else if (isMixingGroupRotation(l, m))
+                    l.target = glm::vec2( nodeTransform(node) * glm::vec4(l.point, 0.f, 1.f) );
                 else if (handles)
                     l.target = glm::vec2( source_to_scene * glm::vec4(grabPoint(l), 0.f, 1.f) );
             }
@@ -490,6 +543,20 @@ void AutomatonRig::updateTargets (Source *s, View::Mode m, bool handles, PathAut
 bool AutomatonRig::rebase (Source *s, View::Mode m)
 {
     bool linked = false;
+    // Mixing view: links act on the group (the sources grabbed by the user
+    // take their pose, the others of the group stay where they are)
+    if (m == View::MIXING) {
+        for (auto a : automatons_) {
+            PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+            if (pa == nullptr || !pa->active() || pa->mode() != m)
+                continue;
+            for (auto &l : pa->links())
+                linked |= sameMixingGroup(s, l.source);
+        }
+        if (linked)
+            rebaseMixingGroup(s, true);
+        return linked;
+    }
     for (auto a : automatons_) {
         PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
         if (pa == nullptr || !pa->active() || pa->mode() != m)
@@ -539,7 +606,7 @@ void AutomatonRig::followViewSpaces ()
                 if (pa->active() && l.active)
                     bake(pa, l);
                 Log::Notify("%s unlinked from %s %s: source moved to workspace %d.",
-                             pa->name().c_str(), (*s)->name().c_str(), linkLabel(l).c_str(),
+                             pa->name().c_str(), (*s)->name().c_str(), linkLabel(l, pa->mode()).c_str(),
                              (*s)->viewSpace() + 1);
                 moved.push_back(l);
             }
@@ -560,6 +627,15 @@ void AutomatonRig::bake (PathAutomaton *a, const AutomatonLink &l)
         return;
     AutomatonPose &base = it->second.base;
     const glm::vec2 displacement = a->mover() - l.anchor;
+
+    // Mixing view: the links act on mixing groups; the rest poses of the group take
+    // the positions given by all links, which start again from there
+    if (a->mode() == View::MIXING) {
+        auto s = session_->find(l.source);
+        if (s != session_->end())
+            rebaseMixingGroup(*s, false);
+        return;
+    }
 
     // body: displacement in the rest pose (as in compose)
     if (l.handle < 0) {
@@ -659,6 +735,148 @@ bool AutomatonRig::userGrabbing (Source *s, View::Mode m) const
     return false;
 }
 
+glm::vec2 AutomatonRig::restPosition (Source *s) const
+{
+    auto p = poses_.find( PoseKey(s->id(), (int) View::MIXING) );
+    if (p != poses_.end())
+        return glm::vec2(p->second.base.translation);
+    return glm::vec2(s->group(View::MIXING)->translation_);
+}
+
+const AutomatonLink *AutomatonRig::mixingGroupRotationLink (Source *s, PathAutomaton **owner) const
+{
+    if (s->mixingGroup() == nullptr)
+        return nullptr;
+    for (auto a : automatons_) {
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr || !pa->active() || pa->mode() != View::MIXING)
+            continue;
+        for (auto &l : pa->links()) {
+            if (l.active && isMixingGroupRotation(l, View::MIXING) && sameMixingGroup(s, l.source)) {
+                if (owner)
+                    *owner = pa;
+                return &l;
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::string AutomatonRig::linkConflict (const PathAutomaton *pa, const AutomatonLink &link) const
+{
+    if (pa == nullptr || pa->mode() != View::MIXING)
+        return std::string();
+    auto s = session_->find(link.source);
+    if (s == session_->end())
+        return std::string();
+    const bool grouped = (*s)->mixingGroup() != nullptr;
+    // an automaton links only one element of a mixing group (or of a source alone)
+    for (auto &l : pa->links()) {
+        if (!l.sameElement(link) && sameMixingGroup(*s, l.source))
+            return grouped ? "Group already linked" : "Source already linked";
+    }
+    // a mixing group cannot be rotated by several automatons
+    if (grouped && isMixingGroupRotation(link, View::MIXING)) {
+        for (auto a : automatons_) {
+            const PathAutomaton *other = dynamic_cast<const PathAutomaton *>(a);
+            if (other == nullptr || other == pa || other->mode() != View::MIXING)
+                continue;
+            for (auto &l : other->links()) {
+                if (isMixingGroupRotation(l, View::MIXING) && sameMixingGroup(*s, l.source))
+                    return "Group already rotated by " + other->name();
+            }
+        }
+    }
+    return std::string();
+}
+
+glm::vec2 AutomatonRig::mixingPosition (Source *s) const
+{
+    glm::vec2 pos = restPosition(s);
+    MixingGroup *g = s->mixingGroup();
+
+    // rotation of the group: the source linked moves, the others (not locked)
+    // rotate and scale around the center of the group (in rest poses)
+    PathAutomaton *rotator = nullptr;
+    const AutomatonLink *r = mixingGroupRotationLink(s, &rotator);
+    if (r && (r->source == s->id() || !s->locked())) {
+        auto linked = session_->find(r->source);
+        if (linked != session_->end()) {
+            glm::vec2 center(0.f);
+            for (auto it = g->begin(); it != g->end(); ++it)
+                center += restPosition(*it);
+            center /= float(g->size());
+            const glm::vec2 from = restPosition(*linked) - center;
+            const glm::vec2 to = from + rotator->mover() - r->anchor;
+            // (the source linked at the center cannot rotate the group: it just moves)
+            if (glm::length(from) < 1e-4f) {
+                if (r->source == s->id())
+                    pos = to + center;
+            }
+            else
+                pos = center + similarity(pos - center, from, to);
+        }
+    }
+
+    // translations of the group: links on its sources (a link on the rotation icon
+    // moves the source alone if not in a group)
+    for (auto a : automatons_) {
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr || !pa->active() || pa->mode() != View::MIXING)
+            continue;
+        for (auto &l : pa->links()) {
+            if (!l.active)
+                continue;
+            const bool rotation = isMixingGroupRotation(l, View::MIXING);
+            if ( (!rotation && (l.source == s->id() || (!s->locked() && sameMixingGroup(s, l.source))))
+                 || (rotation && g == nullptr && l.source == s->id()) )
+                pos += pa->mover() - l.anchor;
+        }
+    }
+
+    return pos;
+}
+
+void AutomatonRig::rebaseMixingGroup (Source *s, bool skip_frozen)
+{
+    // the sources of the group (or the source alone)
+    std::list<Source *> group = { s };
+    if (MixingGroup *g = s->mixingGroup()) {
+        group.clear();
+        for (auto it = g->begin(); it != g->end(); ++it)
+            group.push_back(*it);
+    }
+
+    // positions given by the links now
+    std::map<uint64_t, glm::vec2> positions;
+    for (auto m : group) {
+        auto p = poses_.find( PoseKey(m->id(), (int) View::MIXING) );
+        if (p != poses_.end() && !(skip_frozen && p->second.frozen))
+            positions[m->id()] = mixingPosition(m);
+    }
+    // (no displacement given by the links after this)
+    for (auto m : group) {
+        auto p = poses_.find( PoseKey(m->id(), (int) View::MIXING) );
+        if (p != poses_.end())
+            p->second.linked = glm::vec2(0.f);
+    }
+
+    // the links on the group start again from there
+    for (auto a : automatons_) {
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr || pa->mode() != View::MIXING)
+            continue;
+        for (auto &l : pa->links())
+            if (sameMixingGroup(s, l.source))
+                l.anchor = pa->mover();
+    }
+    for (auto &p : positions) {
+        AutomatonPose &base = poses_[ PoseKey(p.first, (int) View::MIXING) ].base;
+        base.translation.x = p.second.x;
+        base.translation.y = p.second.y;
+    }
+}
+
 void AutomatonRig::update ()
 {
     std::lock_guard<std::mutex> lock(access_);
@@ -729,10 +947,90 @@ void AutomatonRig::update ()
         else if (PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a)) {
             for (auto &l : pa->links()) {
                 auto s = sources.find(l.source);
-                if ( l.active && s != sources.end() && (m == View::MIXING || s->second->hasImage()) )
+                if ( l.active && s != sources.end() && (m == View::MIXING || s->second->hasImage()) ) {
                     acquire(s->second, m).influenced = true;
+                    // Mixing view: the sources of its group move too (not locked)
+                    MixingGroup *g = m == View::MIXING ? s->second->mixingGroup() : nullptr;
+                    if (g) {
+                        for (auto it = g->begin(); it != g->end(); ++it) {
+                            if ( !(*it)->locked() && sources.count((*it)->id()) )
+                                acquire(*it, m).influenced = true;
+                        }
+                    }
+                }
             }
         }
+    }
+
+#if AUTOMATON_BAKE_LINKS
+    // Mixing view: when mixing groups change (sources grouped, ungrouped, locked...) the
+    // links act on other sources, or around another center: the rest poses take the
+    // displacements given by the links, which start again from there (no jump)
+    // (NB: links removed or disabled were baked already: no displacement)
+    bool regroup = false;
+    for (auto &p : poses_) {
+        if (p.first.second != (int) View::MIXING)
+            continue;
+        auto s = sources.find(p.first.first);
+        if (s == sources.end())
+            continue;
+        MixingGroup *g = s->second->mixingGroup();
+        const uint64_t id = g ? g->id() : 0;
+        const uint size = g ? g->size() : 0;
+        // (first time: new rest pose, or loaded, nothing changed)
+        if ( p.second.group_known && !p.second.frozen
+             && (id != p.second.group || size != p.second.group_size || !p.second.influenced) )
+            regroup = true;
+        p.second.group_known = true;
+        p.second.group = id;
+        p.second.group_size = size;
+    }
+    // (all automatons disabled: sources go back to rest)
+    if (regroup && !Settings::application.automatons_disabled) {
+        for (auto &p : poses_) {
+            if (p.first.second == (int) View::MIXING && !p.second.frozen) {
+                p.second.base.translation.x += p.second.linked.x;
+                p.second.base.translation.y += p.second.linked.y;
+            }
+            p.second.linked = glm::vec2(0.f);
+        }
+        for (auto a : automatons_) {
+            PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+            if (pa && pa->mode() == View::MIXING)
+                for (auto &l : pa->links())
+                    l.anchor = pa->mover();
+        }
+    }
+#endif
+
+    // Mixing view: an automaton links only one element of a mixing group; when sources
+    // linked are grouped, the first link is kept and the others are removed (after the
+    // rebase above: the sources stay where they are)
+    for (auto a : automatons_) {
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr || pa->mode() != View::MIXING || pa->links().size() < 2)
+            continue;
+        std::vector<AutomatonLink> extra;
+        std::vector<Source *> kept;
+        for (auto &l : pa->links()) {
+            auto s = sources.find(l.source);
+            if (s == sources.end())
+                continue;
+            bool same = false;
+            for (Source *k : kept)
+                same |= sameMixingGroup(k, l.source);
+            if (!same) {
+                kept.push_back(s->second);
+                continue;
+            }
+            if (pa->active() && l.active && !Settings::application.automatons_disabled)
+                bake(pa, l);
+            Log::Notify("%s unlinked from %s %s: only one link per mixing group.",
+                        pa->name().c_str(), s->second->name().c_str(), linkLabel(l, pa->mode()).c_str());
+            extra.push_back(l);
+        }
+        for (auto &l : extra)
+            pa->removeLink(l);
     }
 
     // apply
@@ -782,9 +1080,16 @@ void AutomatonRig::update ()
             continue;
         }
 
-        compose(src, m, p);
+        // to compose
         p.source = src;
         ++it;
+    }
+
+    // compose the sources influenced (once all rest poses are known: in Mixing view,
+    // the position of a source depends on the rest poses of its mixing group)
+    for (auto &p : poses_) {
+        if (p.second.source)
+            compose(p.second.source, (View::Mode) p.first.second, p.second);
     }
 
     // draw links
@@ -816,9 +1121,16 @@ void AutomatonRig::compose (Source *s, View::Mode m, RestPose &p)
     copyChannels(m, p.base, node);
 
     // links of path automatons: handles first, then translation of the source
+    // (Mixing view: translation and rotation of mixing groups)
     glm::vec2 offset(0.f);
+    if (m == View::MIXING) {
+        const glm::vec2 q = mixingPosition(s);
+        p.linked = q - glm::vec2(p.base.translation);
+        node->translation_.x = q.x;
+        node->translation_.y = q.y;
+    }
     for (auto a : automatons_) {
-        if (!a->active() || a->mode() != m)
+        if (!a->active() || a->mode() != m || m == View::MIXING)
             continue;
         PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
         if (pa == nullptr)
@@ -952,7 +1264,12 @@ View::Cursor AutomatonRig::drag (View *view, glm::vec2 screen)
         AutomatonLink l;
         std::string label;
         if (pickTarget(view, screen, pa->viewSpace(), l, label)) {
+            linkedElement(pa, l, label);
             const bool exists = pa->findLink(l) != nullptr;
+            // Mixing view: only one link per group and per automaton, one rotation per group
+            const std::string conflict = exists ? std::string() : linkConflict(pa, l);
+            if (!conflict.empty())
+                return View::Cursor(View::Cursor_Hand, std::string(ICON_FA_BAN " ") + conflict);
             return View::Cursor(View::Cursor_Hand, std::string(exists ? ICON_FA_UNLINK " Unlink " : ICON_FA_LINK " Link ") + label);
         }
         return View::Cursor(View::Cursor_Hand, ICON_FA_LINK " Release on a source");
@@ -997,18 +1314,24 @@ void AutomatonRig::release (View *view, glm::vec2 screen)
             AutomatonLink l;
             std::string target;
             if (pickTarget(view, screen, pa->viewSpace(), l, target)) {
+                linkedElement(pa, l, target);
                 // link the element, or unlink it if already linked
                 l.anchor = pa->mover();
                 bool added = false;
+                bool refused = false;
                 {
                     std::lock_guard<std::mutex> lock(access_);
                     added = pa->findLink(l) == nullptr;
-                    if (added)
+                    // Mixing view: only one link per group and per automaton, one rotation per group
+                    refused = added && !linkConflict(pa, l).empty();
+                    if (added && !refused)
                         pa->addLink(l);
                 }
-                if (!added)
-                    unlink(pa, l);
-                label = pa->name() + ": " + (added ? "Link " : "Unlink ") + target;
+                if (!refused) {
+                    if (!added)
+                        unlink(pa, l);
+                    label = pa->name() + ": " + (added ? "Link " : "Unlink ") + target;
+                }
             }
         }
     }
@@ -1145,6 +1468,14 @@ bool AutomatonRig::pickTarget (View *view, glm::vec2 screen, uint viewspace, Aut
         link = AutomatonLink();
         link.source = s->id();
 
+        // rotation icon of the mixing group (visible only on current source of a group)
+        if (m == View::MIXING && s->mixingGroup() && it->first == s->mixingGroupRotation()) {
+            link.handle = Handles::ROTATE;
+            // the point clicked, in source coordinates
+            link.point = glm::vec2( glm::inverse(nodeTransform(s->group(m)))
+                                    * glm::vec4(scenePoint(view, screen), 0.f, 1.f) );
+        }
+
         // handles of the source (visible only on current source)
         if (m == View::GEOMETRY) {
             for (int t : linkable_handles) {
@@ -1167,14 +1498,38 @@ bool AutomatonRig::pickTarget (View *view, glm::vec2 screen, uint viewspace, Aut
             }
         }
 
-        label = s->name() + " " + linkLabel(link);
+        label = s->name() + " " + linkLabel(link, m);
         return true;
     }
     return false;
 }
 
-std::string AutomatonRig::linkLabel (const AutomatonLink &link)
+void AutomatonRig::linkedElement (const PathAutomaton *pa, AutomatonLink &link, std::string &label) const
 {
+    if (pa->mode() != View::MIXING)
+        return;
+    for (auto &l : pa->links()) {
+        if (l.sameElement(link))
+            return;
+    }
+    // the source is linked by another element (rotation icon of its group, or the
+    // source itself): target this link (to unlink it)
+    for (auto &l : pa->links()) {
+        if (l.source == link.source) {
+            link = l;
+            auto s = session_->find(l.source);
+            if (s != session_->end())
+                label = (*s)->name() + " " + linkLabel(l, View::MIXING);
+            return;
+        }
+    }
+}
+
+std::string AutomatonRig::linkLabel (const AutomatonLink &link, View::Mode m)
+{
+    if (m == View::MIXING)
+        return link.handle == Handles::ROTATE ? "group rotation" : "position";
+
     auto corner = [&link]() {
         std::string c = link.corner.y > 0.f ? "top" : "bottom";
         c += link.corner.x > 0.f ? "-right" : "-left";

@@ -492,7 +492,7 @@ std::pair<Node *, glm::vec2> MixingView::pick(glm::vec2 P)
                 UserInterface::manager().setSourceInPanel(Mixer::manager().currentSource());
             }
             // pick on the mixing group rotation icon
-            else if ( pick.first == s->rotation_mixingroup_ ) {
+            else if ( pick.first == s->mixingGroupRotation() ) {
                 if (UserInterface::manager().shiftModifier())
                     s->mixinggroup_->setAction( MixingGroup::ACTION_GRAB_ONE );
                 else

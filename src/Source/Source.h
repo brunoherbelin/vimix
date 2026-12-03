@@ -233,6 +233,8 @@ public:
     // groups for mixing
     MixingGroup *mixingGroup() const { return mixinggroup_; }
     void clearMixingGroup();
+    // icon to rotate the mixing group in Mixing view (shown on current source of a group)
+    inline Symbol *mixingGroupRotation() const { return rotation_mixingroup_; }
 
     // audio
     enum AudioFlags_ { Audio_none = 0, Audio_available = 1 << 1, Audio_enabled = 1 << 2 };

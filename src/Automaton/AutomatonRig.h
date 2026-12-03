@@ -124,6 +124,11 @@ public:
         bool frozen = false;
         bool influenced = false;
         Source *source = nullptr;
+        // runtime Mixing view: displacement and changes with mixing groups
+        glm::vec2 linked = glm::vec2(0.f);
+        bool group_known = false;
+        uint64_t group = 0;
+        uint group_size = 0;
     };
     typedef std::pair<uint64_t, int> PoseKey;
     inline const std::map<PoseKey, RestPose> &poses () const { return poses_; }
@@ -133,7 +138,7 @@ public:
     inline void unlock () { access_.unlock(); }
 
     // label of the element linked
-    static std::string linkLabel (const AutomatonLink &link);
+    static std::string linkLabel (const AutomatonLink &link, View::Mode m);
 
 private:
     RestPose &acquire (Source *s, View::Mode m);
@@ -147,6 +152,21 @@ private:
     void compose (Source *s, View::Mode m, RestPose &p);
     bool userGrabbing (Source *s, View::Mode m) const;
     bool pickTarget (View *view, glm::vec2 screen, uint viewspace, AutomatonLink &link, std::string &label) const;
+    // Mixing view: a source picked is unlinked whatever element was picked; if the
+    // automaton links another element of the source, link and label become this one
+    void linkedElement (const PathAutomaton *pa, AutomatonLink &link, std::string &label) const;
+
+    // Mixing view: a link acts on the mixing group of its source
+    glm::vec2 restPosition (Source *s) const;
+    // position of a source given by the links acting on it and on its group
+    glm::vec2 mixingPosition (Source *s) const;
+    // the link rotating the group (the first acting), nullptr if none
+    const AutomatonLink *mixingGroupRotationLink (Source *s, PathAutomaton **owner) const;
+    // reason why the given link cannot be added to the automaton (empty if it can):
+    std::string linkConflict (const PathAutomaton *pa, const AutomatonLink &link) const;
+    // the rest poses of the sources of the group of s take the positions given by
+    // the links, which start again from there (except frozen sources if skip_frozen)
+    void rebaseMixingGroup (Source *s, bool skip_frozen);
 
     Session *session_;
     std::list<Automaton *> automatons_;
