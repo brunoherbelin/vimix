@@ -1130,6 +1130,17 @@ void Mixer::deleteSelection()
     }
 }
 
+// coordinates of automatons moved into a bundle: as SessionGroupSource::import
+// (Geometry view: in the frame of the bundle; other views unchanged)
+static AutomatonRig::Mapping bundleMapping (SessionGroupSource *bundle)
+{
+    const glm::vec2 center = glm::vec2(bundle->center());
+    const float scale = bundle->scale().y;
+    return [center, scale](View::Mode m, glm::vec2 p) {
+        return m == View::GEOMETRY ? (p - center) / scale : p;
+    };
+}
+
 void Mixer::groupSelection()
 {
     if (Draft::manager().active()) {
@@ -1250,6 +1261,12 @@ void Mixer::group(SourceList sourcelist)
     // remember input callbacks before emptying the session
     InputCallbacks::Map tmpcallbacks = session_->inputCallbacks()->copyMap();
 
+    // kinetics moving with the sources (before they are moved)
+    std::set<uint64_t> ids;
+    for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit)
+        ids.insert( (*sit)->id() );
+    std::list<Automaton *> kinetics = session_->automatons()->detach(ids, false);
+
     // browse the list
     for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit) {
 
@@ -1265,6 +1282,9 @@ void Mixer::group(SourceList sourcelist)
             session_->removeSource(*sit);
         }
     }
+
+    // kinetics in the bundle (before input callbacks, which can target them)
+    sessionbundle->session()->automatons()->adopt( kinetics, bundleMapping(sessionbundle) );
 
     // restore input callbacks
     sessionbundle->session()->inputCallbacks()->import( tmpcallbacks );
@@ -1380,6 +1400,12 @@ void Mixer::groupAll(bool only_active)
     // remember input callbacks before emptying the session
     InputCallbacks::Map tmpcallbacks = session_->inputCallbacks()->copyMap();
 
+    // kinetics moving with the sources (all if all sources are bundled)
+    std::set<uint64_t> ids;
+    for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit)
+        ids.insert( (*sit)->id() );
+    std::list<Automaton *> kinetics = session_->automatons()->detach(ids, ids.size() == session_->size());
+
     // browse the list
     for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit) {
         // import source into bundle
@@ -1390,6 +1416,9 @@ void Mixer::groupAll(bool only_active)
             session_->removeSource(*sit);
         }
     }
+
+    // kinetics in the bundle (before input callbacks, which can target them)
+    sessionbundle->session()->automatons()->adopt( kinetics, bundleMapping(sessionbundle) );
 
     // restore input callbacks
     sessionbundle->session()->inputCallbacks()->import( tmpcallbacks );
@@ -2029,6 +2058,9 @@ void Mixer::merge(Session *session)
     // remember input callbacks before emptying the session
     InputCallbacks::Map tmpcallbacks = session->inputCallbacks()->copyMap();
 
+    // kinetics moving with the sources
+    std::list<Automaton *> kinetics = session->automatons()->detach({}, true);
+
     // import every sources
     std::ostringstream info;
     info << session->size() << " sources imported from " << session->filename();
@@ -2055,6 +2087,9 @@ void Mixer::merge(Session *session)
     for (auto git = allgroups.begin(); git != allgroups.end(); ++git)
         session_->link( *git, mixing_.scene.fg() );
 
+    // kinetics in the session (before input callbacks, which can target them)
+    session_->automatons()->adopt( kinetics );
+
     // restore input callbacks
     session_->inputCallbacks()->import( tmpcallbacks );
 
@@ -2079,6 +2114,11 @@ void Mixer::merge(SessionSource *source)
     // detach session from SessionSource (source will fail and be deleted later)
     Session *session = source->detach();
 
+    // kinetics moving with the sources (NB: first, they place the sources at rest)
+    std::list<Automaton *> kinetics = session->automatons()->detach({}, true);
+    // their coordinates are changed as the sources below (Geometry and Layer views)
+    glm::vec2 depth_map(0.f, 1.f);
+
     // prepare Action manager info
     std::ostringstream info;
     info << source->name().c_str() << ": expanded to " << session->size() << " sources";
@@ -2098,6 +2138,8 @@ void Mixer::merge(SessionSource *source)
         float  start_depth = dsl.front()->depth();
         float  end_depth = dsl.back()->depth();
         float  need_depth = MAX( end_depth - start_depth, LAYER_STEP);
+        // depth d becomes depth_map.x + d * depth_map.y
+        depth_map = glm::vec2(target_depth - start_depth / need_depth, 1.f / need_depth);
 
         // make room if there is not enough space
         SourceList to_be_moved = findSources(target_depth, MAX_DEPTH);
@@ -2170,6 +2212,21 @@ void Mixer::merge(SessionSource *source)
     // recreate groups in current session_
     for (auto git = allgroups.begin(); git != allgroups.end(); ++git)
         session_->link( *git, mixing_.scene.fg() );
+
+    // kinetics in the session (before input callbacks, which can target them)
+    {
+        const Group *n = source->group(View::GEOMETRY);
+        const glm::mat4 T = GlmToolkit::transform(n->translation_, n->rotation_, n->scale_);
+        session_->automatons()->adopt( kinetics, [T, depth_map](View::Mode m, glm::vec2 p) {
+            if (m == View::GEOMETRY)
+                return glm::vec2( T * glm::vec4(p, 0.f, 1.f) );
+            // Layer view: (-d, -d / LAYER_PERSPECTIVE) at depth d
+            if (m == View::LAYER)
+                return glm::vec2( -depth_map.x + p.x * depth_map.y,
+                                  -depth_map.x / LAYER_PERSPECTIVE + p.y * depth_map.y );
+            return p;
+        });
+    }
 
     // restore input callbacks
     session_->inputCallbacks()->import( tmpcallbacks );

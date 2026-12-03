@@ -616,6 +616,104 @@ void AutomatonRig::followViewSpaces ()
     }
 }
 
+std::list<Automaton *> AutomatonRig::detach (const std::set<uint64_t> &sources, bool all)
+{
+    std::lock_guard<std::mutex> lock(access_);
+    std::list<Automaton *> moved;
+
+    for (auto it = automatons_.begin(); it != automatons_.end(); ) {
+        Automaton *a = *it;
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        bool move = all;
+        if (!all && pa) {
+            const std::set<uint64_t> linked = pa->linkedSources();
+            move = !linked.empty() && std::includes(sources.begin(), sources.end(),
+                                                    linked.begin(), linked.end());
+            // some linked sources move without the automaton: unlink them
+            if (!move) {
+                std::vector<AutomatonLink> gone;
+                for (auto &l : pa->links()) {
+                    if (sources.count(l.source) == 0)
+                        continue;
+                    if (pa->active() && l.active)
+                        bake(pa, l);
+                    auto s = session_->find(l.source);
+                    if (s != session_->end())
+                        Log::Notify("%s unlinked from %s %s: source moved to a bundle.",
+                                    pa->name().c_str(), (*s)->name().c_str(), linkLabel(l, pa->mode()).c_str());
+                    gone.push_back(l);
+                }
+                for (auto &l : gone)
+                    pa->removeLink(l);
+            }
+        }
+        if (!move) {
+            ++it;
+            continue;
+        }
+        // the sources linked are left where the links place them, and the links
+        // start again from there
+        if (pa) {
+            for (auto &l : pa->links()) {
+                if (pa->active() && l.active)
+                    bake(pa, l);
+            }
+            for (auto &l : pa->links())
+                l.anchor = pa->mover();
+        }
+        if (grab_.bot == a) {
+            endLinking();
+            grab_ = Grab();
+        }
+        if (selected_ == a->id())
+            selected_ = 0;
+        a->attachTo(nullptr);
+        moved.push_back(a);
+        it = automatons_.erase(it);
+    }
+
+    // the sources moved are placed at rest (the automatons of their new session act from there)
+    for (auto p = poses_.begin(); p != poses_.end(); ) {
+        if (all || sources.count(p->first.first)) {
+            auto s = session_->find(p->first.first);
+            if (s != session_->end()) {
+                const View::Mode m = (View::Mode) p->first.second;
+                copyChannels(m, p->second.base, (*s)->group(m));
+                if (m == View::LAYER)
+                    ++View::need_deep_update_;
+                (*s)->touch();
+            }
+            p = poses_.erase(p);
+        }
+        else
+            ++p;
+    }
+
+    return moved;
+}
+
+void AutomatonRig::adopt (const std::list<Automaton *> &automatons, const Mapping &map)
+{
+    for (auto a : automatons) {
+        if (a == nullptr)
+            continue;
+        // coordinates of the session
+        if (map) {
+            std::vector<glm::vec2> c = a->controls();
+            for (auto &p : c)
+                p = map(a->mode(), p);
+            a->setControls(c);
+            if (PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a)) {
+                for (auto &l : pa->links())
+                    l.anchor = map(a->mode(), l.anchor);
+            }
+        }
+        // a name unique in this session
+        rename(a, a->name());
+        add(a);
+    }
+}
+
 void AutomatonRig::bake (PathAutomaton *a, const AutomatonLink &l)
 {
 #if !AUTOMATON_BAKE_LINKS

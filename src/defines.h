@@ -228,7 +228,7 @@
 #define AUTOMATON_ALPHA_GRIP_MOVE    0.6f   // grip to move whole automaton
 #define AUTOMATON_ALPHA_HOVER        1.0f   // grip under the cursor
 // Factors of opacity
-#define AUTOMATON_ALPHA_DISABLED     0.4f   // automaton disabled
+#define AUTOMATON_ALPHA_DISABLED     0.6f   // automaton disabled
 #define AUTOMATON_ALPHA_VIEWSPACE    0.3f   // other ViewSpaces shown (not interactive)
 #define AUTOMATON_ALPHA_HIGHLIGHT    1.3f   // automaton selected in the control window
 // Sampling of curves
