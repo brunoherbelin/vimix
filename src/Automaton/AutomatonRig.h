@@ -83,10 +83,12 @@ public:
     void followViewSpaces ();
 
     // transfer of automatons between sessions (sources bundled, bundle expanded, session imported):
-    // detach takes out the automatons moving with the given sources (all if 'all'): the path
-    // automatons whose linked sources are all given (the links to the given sources of the
-    // others are removed). The rest poses of the given sources (all if 'all') are dropped, and
-    // the sources are placed at rest, with the effect of the links moving with them
+    // detach takes out the automatons moving with the given sources:
+    // - path automatons whose linked sources are all given (the links to the given
+    //   sources of the other path automatons are removed)
+    // - field automatons (not linked) only if 'all' (all the sources of the session move)
+    // The rest poses of the sources moved are dropped, and the sources are placed at rest,
+    // with the effect of the links
     std::list<Automaton *> detach (const std::set<uint64_t> &sources, bool all);
     // adopt automatons detached from another rig, after their sources were moved in this
     // session; coordinates in each view are mapped as the sources were (identity if empty)

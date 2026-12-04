@@ -1261,11 +1261,12 @@ void Mixer::group(SourceList sourcelist)
     // remember input callbacks before emptying the session
     InputCallbacks::Map tmpcallbacks = session_->inputCallbacks()->copyMap();
 
-    // kinetics moving with the sources (before they are moved)
+    // kinetics linked to the sources bundled move with them, and the
+    // kinetics not linked (fields) move only if all sources are bundled
     std::set<uint64_t> ids;
     for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit)
         ids.insert( (*sit)->id() );
-    std::list<Automaton *> kinetics = session_->automatons()->detach(ids, false);
+    std::list<Automaton *> kinetics = session_->automatons()->detach(ids, ids.size() == session_->size());
 
     // browse the list
     for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit) {
@@ -1400,7 +1401,8 @@ void Mixer::groupAll(bool only_active)
     // remember input callbacks before emptying the session
     InputCallbacks::Map tmpcallbacks = session_->inputCallbacks()->copyMap();
 
-    // kinetics moving with the sources (all if all sources are bundled)
+    // kinetics linked to the sources bundled move with them, and the
+    // kinetics not linked (fields) move only if all sources are bundled
     std::set<uint64_t> ids;
     for (auto sit = sourcelist.begin(); sit != sourcelist.end(); ++sit)
         ids.insert( (*sit)->id() );
