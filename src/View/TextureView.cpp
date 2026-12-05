@@ -1100,12 +1100,12 @@ void TextureView::draw()
         if (s != nullptr) {
 
             if (s->textureMirrored()) {
-                if (ImGui::Selectable( ICON_FA_TH_LARGE "  Repeat " )){
+                if (ImGui::Selectable( ICON_FA_BORDER_NONE "  Tiling repeat " )){
                     s->setTextureMirrored(false);
                     Action::manager().store(s->name() + std::string(": Texture Repeat "));
                 }
             } else {
-                if (ImGui::Selectable( ICON_FA_TH_LARGE "  Mirror " )){
+                if (ImGui::Selectable( ICON_FA_BORDER_NONE "  Tiling mirror " )){
                     s->setTextureMirrored(true);
                     Action::manager().store(s->name() + std::string(": Texture Mirror "));
                 }

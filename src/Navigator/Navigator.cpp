@@ -356,7 +356,7 @@ void Navigator::Render()
     ImGui::SetNextWindowPos( ImVec2(0, 0), ImGuiCond_Always );
     ImGui::SetNextWindowSize( ImVec2(width_, sourcelist_height), ImGuiCond_Always );
     ImGui::SetNextWindowBgAlpha(0.95f); // Transparent background
-    if (ImGui::Begin( ICON_FA_BARS " Navigator", NULL, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration |  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
+    if (ImGui::Begin( "VimixNavigator", NULL, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration |  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
     {
         ImDrawList* draw_list = ImGui::GetWindowDrawList();
 

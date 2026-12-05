@@ -3897,7 +3897,7 @@ void UserInterface::RenderHelp()
         ImGui::SetColumnWidth(0, width_column0);
 
         ImGui::Text("HOME"); ImGui::NextColumn();
-        ImGui::Text(ICON_FA_BARS " Toggle left panel"); ImGui::NextColumn();
+        ImGui::Text(ICON_FA_CROW " Toggle left panel"); ImGui::NextColumn();
         ImGui::Text("INS"); ImGui::NextColumn();
         ImGui::Text(ICON_FA_PLUS " New source"); ImGui::NextColumn();
         ImGui::Text("DEL"); ImGui::NextColumn();
