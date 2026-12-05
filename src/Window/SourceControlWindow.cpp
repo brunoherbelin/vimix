@@ -2021,6 +2021,7 @@ void SourceControlWindow::RenderSingleSource(Source *s)
         if (!show_overlay_info){
             ImGuiToolkit::PushFont(ImGuiToolkit::FONT_LARGE);
 
+            // shadow
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.f, 0.f, 0.f, 0.8f));
             ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f));
             ImGui::Text("%s", s->initials());
@@ -2028,8 +2029,13 @@ void SourceControlWindow::RenderSingleSource(Source *s)
             ImGui::Text("%s", s->initials());
             ImGui::PopStyleColor(1);
 
+            // clickable initials
             ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_, v_space_));
-            ImGui::Text("%s", s->initials());
+            if (ImGuiToolkit::IconButton(s->initials())){
+                Mixer::manager().setCurrentSource(s);
+                UserInterface::manager().showPannel(Mixer::manager().indexCurrentSource());
+                UserInterface::manager().setSourceInPanel(Mixer::manager().currentSource());
+            }
             ImGui::PopFont();
         }
         if (!magnifying_glass) {
@@ -2218,6 +2224,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     if (!show_overlay_info){
         ImGuiToolkit::PushFont(ImGuiToolkit::FONT_LARGE);
 
+        // shadow
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.f, 0.f, 0.f, 0.8f));
         ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f));
         ImGui::Text("%s", ms->initials());
@@ -2225,12 +2232,13 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
         ImGui::Text("%s", ms->initials());
         ImGui::PopStyleColor(1);
 
+        // clickable initials
         ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_, v_space_));
-        if ( Settings::application.accept_audio && ms->audioFlags() & Source::Audio_enabled )
-            // Icon to inform audio decoding
-            ImGui::Text("%s " ICON_FA_VOLUME_UP, ms->initials());
-        else
-            ImGui::Text("%s", ms->initials());
+        if (ImGuiToolkit::IconButton(ms->initials())){
+            Mixer::manager().setCurrentSource(ms);
+            UserInterface::manager().showPannel(Mixer::manager().indexCurrentSource());
+            UserInterface::manager().setSourceInPanel(Mixer::manager().currentSource());
+        }
         ImGui::PopFont();
     }
     if (!magnifying_glass) {
