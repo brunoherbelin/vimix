@@ -398,8 +398,11 @@ void SessionPanel::Render()
                 const bool red_text = !_snap_label_valid;
                 if (red_text)
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(IMGUI_COLOR_RED, 0.95f));
-                if ( ImGuiToolkit::InputText("##Rename", &_snap_label ) )
-                    _snap_label_valid = Action::manager().setLabel( current, _snap_label);
+                if ( ImGuiToolkit::InputText("##Rename", &_snap_label ) ) {
+                    // valid name (OSC addressable), not empty
+                    _snap_label = BaseToolkit::validName(_snap_label);
+                    _snap_label_valid = !_snap_label.empty() && Action::manager().setLabel( current, _snap_label);
+                }
                 if (red_text)
                     ImGui::PopStyleColor();
                 // snapshot actions
