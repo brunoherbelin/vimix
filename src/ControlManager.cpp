@@ -82,6 +82,28 @@
 //float Control::input_values[INPUT_MAX]{};
 //std::mutex Control::input_access_;
 
+// OSC addresses sources of the live session, whatever is edited (DRAFT or BUNDLE)
+static Source *liveSource(const std::string &name)
+{
+    Session *se = Mixer::manager().liveSession();
+    SourceList::iterator it = se->find(name);
+    return it != se->end() ? *it : nullptr;
+}
+
+static Source *liveSource(uint64_t id)
+{
+    Session *se = Mixer::manager().liveSession();
+    SourceList::iterator it = se->find(id);
+    return it != se->end() ? *it : nullptr;
+}
+
+static Source *liveSourceAtIndex(int index)
+{
+    Session *se = Mixer::manager().liveSession();
+    SourceList::iterator it = se->at(index);
+    return it != se->end() ? *it : nullptr;
+}
+
 
 void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                                                const IpEndpointName& remoteEndpoint )
@@ -251,10 +273,10 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                     uint64_t id = 0;
                     // try to interpret number as index of source
                     if ( BaseToolkit::is_a_number(num, &i) )
-                        s = Mixer::manager().sourceAtIndex(i);
+                        s = liveSourceAtIndex(i);
                     // otherwise try to interpret number as unique id of source
                     if ( !s && BaseToolkit::is_a_number(num, &id) )
-                        s = Mixer::manager().findSource(id);
+                        s = liveSource(id);
                     if (s) {
                         // apply attributes to source
                         if ( Control::manager().receiveSourceAttribute(s, attribute, m.ArgumentStream()) )
@@ -277,7 +299,7 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                 // usual case, addressing the source by its name
                 else {
                     // try to find source by given name
-                    Source *s = Mixer::manager().findSource(target.substr(1));
+                    Source *s = liveSource(target.substr(1));
                     // otherwise try to find a kinetic by given name (in the live session)
                     Automaton *a = s ? nullptr : Mixer::manager().liveSession()->automatons()->find(target.substr(1));
                     // if a source with the given target name or index was found
@@ -1829,10 +1851,12 @@ void Control::sendSourcesStatus(const IpEndpointName &remoteEndpoint, osc::Recei
     sendSourceAttibutes(remoteEndpoint, arguments, OSC_CURRENT);
 
     //  (if an argument is given, it indicates the number of sources to update)
-    float N = Mixer::manager().numSource();
+    Session *se = Mixer::manager().liveSession();
+    const int num_source = (int) se->size();
+    float N = num_source;
     if ( !arguments.Eos())
         arguments >> N >> osc::EndMessage;
-    N = MIN(N, (float)Mixer::manager().numSource());
+    N = MIN(N, (float) num_source);
 
     // build socket to send message to indicated endpoint
     UdpTransmitSocket socket( IpEndpointName( remoteEndpoint.address, Settings::application.control.osc_port_send ) );
@@ -1857,24 +1881,26 @@ void Control::sendSourcesStatus(const IpEndpointName &remoteEndpoint, osc::Recei
 
     int i = 0;
     char oscaddr[128];
-    int index_current = Mixer::manager().indexCurrentSource();
+    // index of current source in live session (-1 if not in live session)
+    SourceList::iterator it_current = se->find(Mixer::manager().currentSource());
+    int index_current = it_current != se->end() ? se->index(it_current) : -1;
     // return status of all listed sources (up to N)
-    for (; i < Mixer::manager().numSource() && i < (int) N; ++i) {
+    for (; i < num_source && i < (int) N; ++i) {
         // send status of currently selected
         snprintf(oscaddr, 128, OSC_PREFIX OSC_CURRENT "/%d", i);
         p << osc::BeginMessage( oscaddr ) << (index_current == i ? 1.f : 0.f) << osc::EndMessage;
 
         // send status of alpha
         snprintf(oscaddr, 128, OSC_PREFIX "/%d" OSC_SOURCE_ALPHA, i);
-        p << osc::BeginMessage( oscaddr ) <<  Mixer::manager().sourceAtIndex(i)->alpha(true) << osc::EndMessage;
+        p << osc::BeginMessage( oscaddr ) <<  liveSourceAtIndex(i)->alpha(true) << osc::EndMessage;
 
         // send name
         snprintf(oscaddr, 128, OSC_PREFIX "/%d" OSC_SOURCE_NAME, i);
-        p << osc::BeginMessage( oscaddr ) <<  Mixer::manager().sourceAtIndex(i)->name().c_str() << osc::EndMessage;
+        p << osc::BeginMessage( oscaddr ) <<  liveSourceAtIndex(i)->name().c_str() << osc::EndMessage;
 
         // send id
         snprintf(oscaddr, 128, OSC_PREFIX "/%d" OSC_SOURCE_ID, i);
-        p << osc::BeginMessage( oscaddr ) <<  (osc::int64) Mixer::manager().sourceAtIndex(i)->id() << osc::EndMessage;
+        p << osc::BeginMessage( oscaddr ) <<  (osc::int64) liveSourceAtIndex(i)->id() << osc::EndMessage;
     }
     // zeros for non listed sources
     for (; i < (int) N ; ++i) {
