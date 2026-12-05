@@ -4319,9 +4319,9 @@ void ShowAboutGStreamer(bool* p_open)
 
 void SetMouseCursor(ImVec2 mousepos, View::Cursor c)
 {
-    // Hack if GLFW does not have all cursors, ask IMGUI to redraw cursor
-#if GLFW_HAS_NEW_CURSORS == 0
-    ImGui::GetIO().MouseDrawCursor = (c.type > 0); // only redraw non-arrow cursor
+    // GLFW before 3.4 does not have all cursors
+#if GLFW_VERSION_MAJOR * 1000 + GLFW_VERSION_MINOR * 100 < 3400
+    ImGui::GetIO().MouseDrawCursor = (c.type > 0);
 #endif
     ImGui::SetMouseCursor(c.type);
 
