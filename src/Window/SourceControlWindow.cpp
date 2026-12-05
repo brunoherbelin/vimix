@@ -2022,10 +2022,11 @@ void SourceControlWindow::RenderSingleSource(Source *s)
             ImGuiToolkit::PushFont(ImGuiToolkit::FONT_LARGE);
 
             // shadow
+            ImGuiContext& g = *GImGui;
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.f, 0.f, 0.f, 0.8f));
-            ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f));
+            ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f + g.Style.FramePadding.y));
             ImGui::Text("%s", s->initials());
-            ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_+1.f, v_space_+1.f));
+            ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_+1.f, v_space_+1.f + g.Style.FramePadding.y));
             ImGui::Text("%s", s->initials());
             ImGui::PopStyleColor(1);
 
@@ -2085,7 +2086,7 @@ void SourceControlWindow::RenderSingleSource(Source *s)
         if (canNavigate()) {
             ImGui::SetCursorScreenPos(bottom +
                 ImVec2(rendersize.x -2.f * ImGui::GetTextLineHeightWithSpacing() - h_space_,
-                    -1.f * (ImGui::GetTextLineHeightWithSpacing() + h_space_) ));
+                    -ImGui::GetTextLineHeightWithSpacing() - 2.f * h_space_ ));
             const ImVec2 nav_min = ImGui::GetCursorScreenPos();
             if ( ImGuiToolkit::IconButton( 9, 0 , "Previous", "Shift+Tab") )
                 Mixer::manager().setCurrentPrevious();
@@ -2194,6 +2195,7 @@ void DragButtonIcon(int i, int j, const char *tooltip, TimelinePayload payload)
 
 void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
 {
+    ImGuiContext& g = *GImGui;
     static bool show_overlay_info = false;
     static std::vector< std::pair<int,int> > editmode_icon = { {ICON_VI_TOOL_CUT}, {ICON_VI_TOOL_FADE}, {ICON_VI_FLAG_STOP} };
     editmode_icon[2] = { Settings::application.widget.media_player_timeline_flag + 11, 6 };
@@ -2226,9 +2228,9 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
 
         // shadow
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.f, 0.f, 0.f, 0.8f));
-        ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f));
+        ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_-1.f, v_space_-1.f + g.Style.FramePadding.y));
         ImGui::Text("%s", ms->initials());
-        ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_+1.f, v_space_+1.f));
+        ImGui::SetCursorScreenPos(imgarea.GetTL() + ImVec2(h_space_+1.f, v_space_+1.f + g.Style.FramePadding.y));
         ImGui::Text("%s", ms->initials());
         ImGui::PopStyleColor(1);
 
@@ -2413,12 +2415,12 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
         // action mode
         bottom += ImVec2(scrollwindow.x + 2.f, 0.f);
         draw_list->AddRectFilled(bottom, bottom + ImVec2(slider_zoom_width, timeline_height_ -1.f), ImGui::GetColorU32(ImGuiCol_FrameBg));
-        ImGui::SetCursorScreenPos(bottom + ImVec2(1.f, 0.f));
+        ImGui::SetCursorScreenPos(bottom + ImVec2(1.f, -g.Style.FramePadding.y));
         if (!mediaplayer_edit_panel_ && ImGuiToolkit::IconButton(ICON_VI_PANNEL_EXPAND, "Open panel"))
             mediaplayer_edit_panel_ = true;
         if (mediaplayer_edit_panel_ && ImGuiToolkit::IconButton(ICON_VI_PANNEL_COLLAPSE, "Close panel"))
             mediaplayer_edit_panel_ = false;
-        ImGui::SetCursorScreenPos(bottom + ImVec2(1.f, 0.5f * timeline_height_));
+        ImGui::SetCursorScreenPos(bottom + ImVec2(1.f, 0.5f * timeline_height_ -g.Style.FramePadding.y));
         // select timeline editmode; cut, fade, flag
         ImGuiToolkit::IconMultistate(editmode_icon, &Settings::application.widget.media_player_timeline_editmode, editmode_tooltip );
 

@@ -255,7 +255,8 @@ bool ImGuiToolkit::ButtonSwitch(const char* label, bool* toggle, const char* too
 
 
 
-void _drawIcon(ImVec2 screenpos, int i, int j, bool enabled,  ImGuiWindow* window )
+// draw icon (i, j) of the image of icons at given screen position, with given color
+static void _drawIconColor(ImVec2 screenpos, int i, int j, const ImVec4 &tint_color, ImGuiWindow* window = nullptr)
 {
     // icons.dds is a 20 x 20 grid of icons
     if (textureicons == 0)
@@ -267,28 +268,83 @@ void _drawIcon(ImVec2 screenpos, int i, int j, bool enabled,  ImGuiWindow* windo
     ImVec2 uv0( static_cast<float>(i) * 0.05, static_cast<float>(j) * 0.05 );
     ImVec2 uv1( uv0.x + 0.05, uv0.y + 0.05 );
 
-    ImVec4 tint_color = ImGui::GetStyle().Colors[ImGuiCol_Text];
-    if (!enabled)
-        tint_color = ImGui::GetStyle().Colors[ImGuiCol_TextDisabled];
-
     ImVec2 pos = screenpos;
     ImRect bb(pos, pos + ImVec2(ImGui::GetTextLineHeightWithSpacing(), ImGui::GetTextLineHeightWithSpacing()));
     window->DrawList->AddImage((void*)(intptr_t)textureicons, bb.Min, bb.Max, uv0, uv1, ImGui::GetColorU32(tint_color) );
 }
 
+void _drawIcon(ImVec2 screenpos, int i, int j, bool enabled,  ImGuiWindow* window )
+{
+    _drawIconColor(screenpos, i, j, ImGui::GetStyle().Colors[enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled], window);
+}
+
+// Layout of icons, as for text and buttons in ImGui:
+// - an icon alone is laid out like text (ImGui::Text): it is drawn at the text baseline
+//   offset of the line, e.g. after ImGui::AlignTextToFramePadding() or after a framed
+//   widget on the same line (ImGui::SameLine)
+// - an icon button is laid out like a framed button (ImGui::Button): the icon is drawn
+//   inside a frame (invisible) with padding, and text or icons following on the same
+//   line are aligned on that padding
+//
+// Invisible frame of an icon button at the cursor position: adds the item, and its button
+// behavior (pressed on release, hovered). Returns false if the item is clipped.
+static bool _iconFrame(const char *str_id, ImRect *bb, bool *hovered, bool *pressed)
+{
+    ImGuiContext& g = *GImGui;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImGuiID id = window->GetID(str_id);
+
+    const float h = ImGui::GetFrameHeight();
+    *bb = ImRect(window->DC.CursorPos, window->DC.CursorPos + ImVec2(h, h));
+    ImGui::ItemSize(bb->GetSize(), g.Style.FramePadding.y);
+    if (!ImGui::ItemAdd(*bb, id))
+        return false;
+
+    // (as ImGui::InvisibleButton, with ImGuiButtonFlags_Repeat if ImGui::PushButtonRepeat)
+    ImGuiButtonFlags flags = 0;
+    if (window->DC.ItemFlags & ImGuiItemFlags_ButtonRepeat)
+        flags |= ImGuiButtonFlags_Repeat;
+    bool held;
+    *pressed = ImGui::ButtonBehavior(*bb, id, hovered, &held, flags);
+    return true;
+}
+
+// vertical offset of an image icon from the top of the text line, to be centered on it
+// (the image is larger than the font, see _drawIconColor; whole pixels for a sharp image)
+static inline float _iconTextOffset()
+{
+    return IM_FLOOR( 0.5f * (ImGui::GetFontSize() - ImGui::GetTextLineHeightWithSpacing()) );
+}
+
+// position where to draw text in the frame of an icon button (inside the padding)
+static inline ImVec2 _iconFrameTextPos(const ImRect &bb)
+{
+    return bb.Min + ImVec2(0.f, ImGui::GetStyle().FramePadding.y);
+}
+
+// position where to draw an image icon in the frame of an icon button (centered on the text)
+static inline ImVec2 _iconFramePos(const ImRect &bb)
+{
+    return _iconFrameTextPos(bb) + ImVec2(0.f, _iconTextOffset());
+}
+
 void ImGuiToolkit::Icon(int i, int j, bool enabled)
 {
-    // icons.dds is a 20 x 20 grid of icons
-    if (textureicons == 0)
-        textureicons = Resource::getTextureDDS("images/icons.dds");
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems)
+        return;
 
-    ImVec2 uv0( static_cast<float>(i) * 0.05, static_cast<float>(j) * 0.05 );
-    ImVec2 uv1( uv0.x + 0.05, uv0.y + 0.05 );
+    // laid out like text (see ImGui::TextEx): at the text baseline offset of the line
+    const float s = ImGui::GetTextLineHeightWithSpacing();
+    const ImVec2 pos(window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
+    const ImRect bb(pos, pos + ImVec2(s, s));
+    ImGui::ItemSize(bb.GetSize(), 0.0f);
+    if (!ImGui::ItemAdd(bb, 0))
+        return;
 
-    ImVec4 tint_color = ImGui::GetStyle().Colors[ImGuiCol_Text];
-    if (!enabled)
-        tint_color = ImVec4(0.6f, 0.6f, 0.6f, 0.8f);
-    ImGui::Image((void*)(intptr_t)textureicons, ImVec2(ImGui::GetTextLineHeightWithSpacing(), ImGui::GetTextLineHeightWithSpacing()), uv0, uv1, tint_color);
+    // (image centered on the text line)
+    _drawIconColor(pos + ImVec2(0.f, _iconTextOffset()), i, j,
+                   enabled ? ImGui::GetStyle().Colors[ImGuiCol_Text] : ImVec4(0.6f, 0.6f, 0.6f, 0.8f), window);
 }
 
 bool ImGuiToolkit::ButtonIcon(int i, int j, const char *tooltip, bool enabled, bool expanded)
@@ -388,34 +444,21 @@ bool ImGuiToolkit::IconButton(int i, int j, const char *tooltip, const char* sho
     ImFormatString(text_buf, IM_ARRAYSIZE(text_buf), "IconButton %d %d %s", i, j, tooltip);
     ImGui::PushID( text_buf );
 
-    // duplicate of ImGui::InvisibleButton to handle ImGuiButtonFlags_Repeat
-    const ImGuiID id = window->GetID("##iconijbutton");
-
-    float h = ImGui::GetFrameHeight();
-    ImVec2 size = ImGui::CalcItemSize(ImVec2(h, h), 0.0f, 0.0f);
-    ImVec2 draw_pos = window->DC.CursorPos;
-    const ImRect bb(draw_pos, draw_pos + size);
-    ImGui::ItemSize(size, g.Style.FramePadding.y);
-
-    if (!ImGui::ItemAdd(bb, id)){
+    // invisible frame (pressed on release, repeat if ImGui::PushButtonRepeat)
+    ImRect bb;
+    bool hovered = false, pressed = false;
+    if (!_iconFrame("##iconijbutton", &bb, &hovered, &pressed)) {
         ImGui::PopID();
         return false;
     }
-
-    ImGuiButtonFlags flags = 0;
-    if (window->DC.ItemFlags & ImGuiItemFlags_ButtonRepeat)
-        flags |= ImGuiButtonFlags_Repeat;
-    bool hovered, held;
-    bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, flags);
 
     if (tooltip != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltip, shortcut);
 
     // draw icon with hovered color
-    const ImVec4* colors = ImGui::GetStyle().Colors;
-    ImGui::PushStyleColor( ImGuiCol_Text, hovered ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text] );
-    _drawIcon(draw_pos, i, j, !pressed, window);
-    ImGui::PopStyleColor();
+    const ImVec4* colors = g.Style.Colors;
+    _drawIconColor(_iconFramePos(bb), i, j, pressed ? colors[ImGuiCol_TextDisabled]
+                                            : hovered ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text], window);
 
     ImGui::PopID();
     return pressed;
@@ -424,28 +467,28 @@ bool ImGuiToolkit::IconButton(int i, int j, const char *tooltip, const char* sho
 
 bool ImGuiToolkit::IconButton(const char* icon, const char *tooltip, const char* shortcut)
 {
-    bool ret = false;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems)
+        return false;
+
     char text_buf[512];
     ImFormatString(text_buf, IM_ARRAYSIZE(text_buf), "IconButton %s %s", icon, tooltip);
     ImGui::PushID( text_buf );
 
-    float frame_height = ImGui::GetFrameHeight();
-    ImVec2 draw_pos = ImGui::GetCursorScreenPos();
-
-    // toggle action : operate on the whole area
-    ImGui::InvisibleButton("##iconcharbutton", ImVec2(frame_height, frame_height));
-    if (ImGui::IsItemClicked())
-        ret = true;
-    if (tooltip != nullptr && ImGui::IsItemHovered())
+    // invisible frame (action on click)
+    ImRect bb;
+    bool hovered = false, pressed = false;
+    if (!_iconFrame("##iconcharbutton", &bb, &hovered, &pressed)) {
+        ImGui::PopID();
+        return false;
+    }
+    const bool ret = ImGui::IsItemClicked();
+    if (tooltip != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltip, shortcut);
-
-    ImGui::SetCursorScreenPos(draw_pos);
 
     // draw with hovered color
     const ImVec4* colors = ImGui::GetStyle().Colors;
-    ImGui::PushStyleColor( ImGuiCol_Text, ImGui::IsItemHovered() ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text] );
-    ImGui::Text("%s", icon);
-    ImGui::PopStyleColor();
+    window->DrawList->AddText(_iconFrameTextPos(bb), ImGui::GetColorU32(hovered ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text]), icon);
 
     ImGui::PopID();
     return ret;
@@ -502,36 +545,37 @@ bool ImGuiToolkit::TextButton(const char* text, const char *tooltip, const char*
 
 bool ImGuiToolkit::IconToggle(int i, int j, int i_toggle, int j_toggle, bool* toggle, const char *tooltips[])
 {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems)
+        return false;
+
     bool ret = false;
     char text_buf[512];
     ImFormatString(text_buf, IM_ARRAYSIZE(text_buf), "IconToggle %d %d %d %d ", i, j, i_toggle, j_toggle);
     ImGui::PushID( text_buf );
 
-    float frame_height = ImGui::GetFrameHeight();
-    float frame_width = frame_height;
-    ImVec2 draw_pos = ImGui::GetCursorScreenPos();
-
-    // toggle action : operate on the whole area
-    ImGui::InvisibleButton("##icontoggle", ImVec2(frame_width, frame_height));
+    // toggle action : operate on the whole area (on click)
+    ImRect bb;
+    bool hovered = false, pressed = false;
+    if (!_iconFrame("##icontoggle", &bb, &hovered, &pressed)) {
+        ImGui::PopID();
+        return false;
+    }
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
     }
 
-    // draw with hovered color
+    // draw with hovered color (disabled color when clicked)
     const ImVec4* colors = ImGui::GetStyle().Colors;
-    ImGui::PushStyleColor( ImGuiCol_Text, ImGui::IsItemHovered() ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text] );
-    ImGui::SetCursorScreenPos(draw_pos);
-    if (*toggle) {
-        Icon(i_toggle, j_toggle, !ret);
-    }
-    else {
-        Icon(i, j, !ret);
-    }
-    ImGui::PopStyleColor();
+    const ImVec4 col = ret ? ImVec4(0.6f, 0.6f, 0.6f, 0.8f) : hovered ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text];
+    if (*toggle)
+        _drawIconColor(_iconFramePos(bb), i_toggle, j_toggle, col, window);
+    else
+        _drawIconColor(_iconFramePos(bb), i, j, col, window);
 
     int tooltipid = *toggle ? 1 : 0;
-    if (tooltips != nullptr && tooltips[tooltipid] != nullptr && ImGui::IsItemHovered())
+    if (tooltips != nullptr && tooltips[tooltipid] != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltips[tooltipid]);
 
     ImGui::PopID();
@@ -547,28 +591,26 @@ bool ImGuiToolkit::IconToggle(int i, int j, bool* toggle, const char *tooltip, c
 
     ImGui::PushID( i * 20 + j  + ( tooltip ? window->GetID(tooltip) : 0) );
 
-    float frame_height = ImGui::GetFrameHeight();
-    ImVec2 draw_pos = ImGui::GetCursorScreenPos();
-
-    // toggle action : operate on the whole area
+    // toggle action : operate on the whole area (on click)
     bool ret = false;
-    ImGui::InvisibleButton("##iconijtogglebutton", ImVec2(frame_height, frame_height));
+    ImRect bb;
+    bool hovered = false, pressed = false;
+    if (!_iconFrame("##iconijtogglebutton", &bb, &hovered, &pressed)) {
+        ImGui::PopID();
+        return false;
+    }
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
     }
-    if (tooltip != nullptr && ImGui::IsItemHovered())
+    if (tooltip != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltip, shortcut);
 
-    ImGui::SetCursorScreenPos(draw_pos);
-
-    // draw with hovered color
+    // draw with toggled or hovered color (disabled color when clicked)
     const ImVec4* colors = ImGui::GetStyle().Colors;
-    ImGui::PushStyleColor( ImGuiCol_Text, *toggle ? colors[ImGuiCol_DragDropTarget] : colors[ImGuiCol_Text] );
-    ImGui::PushStyleColor( ImGuiCol_Text, ImGui::IsItemHovered() ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text] );
-//    ImGui::Text("%s", icon);
-    Icon(i, j, !ret);
-    ImGui::PopStyleColor(2);
+    const ImVec4 col = ret ? ImVec4(0.6f, 0.6f, 0.6f, 0.8f) : hovered ? colors[ImGuiCol_NavHighlight]
+                                                       : *toggle ? colors[ImGuiCol_DragDropTarget] : colors[ImGuiCol_Text];
+    _drawIconColor(_iconFramePos(bb), i, j, col, window);
 
     ImGui::PopID();
     return ret;
@@ -576,30 +618,31 @@ bool ImGuiToolkit::IconToggle(int i, int j, bool* toggle, const char *tooltip, c
 
 bool ImGuiToolkit::IconToggle(const char* icon, bool* toggle, const char *tooltip, const char* shortcut)
 {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems)
+        return false;
+
     bool ret = false;
     ImGui::PushID( icon );
 
-    float frame_height = ImGui::GetFrameHeight();
-    ImVec2 draw_pos = ImGui::GetCursorScreenPos();
-
-    // toggle action : operate on the whole area
-    ImGui::InvisibleButton("##icontogglebutton", ImVec2(frame_height, frame_height));
+    // toggle action : operate on the whole area (on click)
+    ImRect bb;
+    bool hovered = false, pressed = false;
+    if (!_iconFrame("##icontogglebutton", &bb, &hovered, &pressed)) {
+        ImGui::PopID();
+        return false;
+    }
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
     }
-    if (tooltip != nullptr && ImGui::IsItemHovered())
+    if (tooltip != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltip, shortcut);
 
-    ImGui::SetCursorScreenPos(draw_pos);
-
-    // draw with hovered color
+    // draw with toggled or hovered color
     const ImVec4* colors = ImGui::GetStyle().Colors;
-    ImGui::PushStyleColor( ImGuiCol_Text, *toggle ? colors[ImGuiCol_DragDropTarget] : colors[ImGuiCol_Text] );
-    ImGui::PushStyleColor( ImGuiCol_Text, ImGui::IsItemHovered() ? colors[ImGuiCol_NavHighlight] : colors[ImGuiCol_Text] );
-    ImGui::Text("%s", icon);
-    ImGui::PopStyleColor(2);
-
+    const ImVec4 col = hovered ? colors[ImGuiCol_NavHighlight] : *toggle ? colors[ImGuiCol_DragDropTarget] : colors[ImGuiCol_Text];
+    window->DrawList->AddText(_iconFrameTextPos(bb), ImGui::GetColorU32(col), icon);
 
     ImGui::PopID();
     return ret;

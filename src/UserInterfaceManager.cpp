@@ -1822,18 +1822,17 @@ void UserInterface::RenderLayoutManager()
     const float side = side_closed + panel_anim * (side_open - side_closed);
 
     // items: top-left corners of their square
+    // (icon buttons are frames of that square, drawing their icon inside the frame padding)
     enum { ITEM_ICON = 0, ITEM_SAVE, ITEM_START, ITEM_LAYOUT };   // ITEM_LAYOUT + i for layout i
-    // small margin at the top
-    const float top_margin = ImGui::GetStyle().FramePadding.y;
     std::vector<ImVec2> items;
-    items.push_back(ImVec2(corner.x - square, corner.y + top_margin));
-    items.push_back(ImVec2(corner.x - 2.f * square, corner.y + top_margin));
-    items.push_back(ImVec2(corner.x - square, corner.y + square + top_margin));
+    items.push_back(ImVec2(corner.x - square, corner.y));
+    items.push_back(ImVec2(corner.x - 2.f * square, corner.y));
+    items.push_back(ImVec2(corner.x - square, corner.y + square));
     for (int i = 0; i < MAX_WINDOWS_LAYOUT; ++i)
-        items.push_back(ImVec2(corner.x - float(MAX_WINDOWS_LAYOUT - i) * square, corner.y + top_margin + float(i) * square));
+        items.push_back(ImVec2(corner.x - float(MAX_WINDOWS_LAYOUT - i) * square, corner.y + float(i) * square));
     // item is shown when its square fits in the triangle (its bottom-left corner is under the hypotenuse)
     auto visible = [&](size_t k) {
-        return (corner.x - items[k].x) + (items[k].y + square - corner.y - top_margin) <= side + 0.01f * square;
+        return (corner.x - items[k].x) + (items[k].y + square - corner.y) <= side + 0.01f * square;
     };
     static const int layout_icons[MAX_WINDOWS_LAYOUT][2] = {
         {ICON_VI_LAYOUT_1}, {ICON_VI_LAYOUT_2}, {ICON_VI_LAYOUT_3}, {ICON_VI_LAYOUT_4} };
@@ -1904,6 +1903,8 @@ void UserInterface::RenderLayoutManager()
                 }
             }
             else {
+                // (icon alone, at the same place as in the frame of icon buttons)
+                ImGui::AlignTextToFramePadding();
                 ImGuiToolkit::Icon(layout_icons[i][0], layout_icons[i][1], false);
                 if (ImGui::IsItemHovered())
                     ImGuiToolkit::ToolTip((tip + " (empty)").c_str());
