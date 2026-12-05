@@ -636,7 +636,21 @@ void GeometryView::draw()
                 ImGui::Separator();
 
                 if (ImGui::MenuItem(ICON_FA_CROP_ALT "  Reset crop")) {
-                    s->group(mode_)->crop_ = glm::vec4(-1.f, 1.f, 1.f, -1.f);
+                    Group *g = s->group(mode_);
+                    const glm::vec4 crop = g->crop_;
+                    // half size and center of the cropped area (in [-1,1] image coordinates)
+                    const glm::vec2 half((crop[1] - crop[0]) * 0.5f, (crop[2] - crop[3]) * 0.5f);
+                    const glm::vec2 center((crop[1] + crop[0]) * 0.5f, (crop[2] + crop[3]) * 0.5f);
+                    // scale of the full image (cropping scaled the source down by half)
+                    const glm::vec3 scale = g->scale_ / glm::vec3(half, 1.f);
+                    // move to the center of the full image (as shown by the crop overlay)
+                    glm::vec4 offset(-center.x * scale.x * s->frame()->aspectRatio(),
+                                     -center.y * scale.y, 0.f, 0.f);
+                    offset = glm::rotate(glm::identity<glm::mat4>(), g->rotation_.z,
+                                         glm::vec3(0.f, 0.f, 1.f)) * offset;
+                    g->translation_ += glm::vec3(offset);
+                    g->scale_ = scale;
+                    g->crop_ = glm::vec4(-1.f, 1.f, 1.f, -1.f);
                     s->touch();
                     Action::manager().store(s->name() + std::string(": Reset crop"));
                 }
