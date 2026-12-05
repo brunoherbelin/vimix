@@ -53,13 +53,10 @@ void Automaton::setName (const std::string &n)
     // (e.g. "Free path 1" -> "FreePath1", also converts names of older sessions)
     std::string word;
     bool capital = false;
-    for (char c : BaseToolkit::transliterate(n)) {
+    for (char c : BaseToolkit::validName(n)) {
         if ( std::isspace( (unsigned char) c ) )
             capital = !word.empty();
         else {
-            // '/' is the separator of OSC addresses
-            if (c == '/')
-                c = '_';
             if (capital)
                 c = std::toupper( (unsigned char) c );
             word += c;

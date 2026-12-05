@@ -18,6 +18,14 @@ std::string uniqueName(const std::string &basename, std::list<std::string> exist
 // get a transliteration to Latin of any string
 std::string transliterate(const std::string &input);
 
+// characters removed from names by validName: '/' separates OSC addresses,
+// '#' and '*' are reserved by OSC, '~' separates nested names in OSC addresses (e.g. Bundle~Source)
+#define NAME_RESERVED_CHARACTERS "!#$*%~/"
+
+// get a valid name for sources or kinetics (OSC addressable):
+// transliterated, without NAME_RESERVED_CHARACTERS. NB: spaces are kept
+std::string validName(const std::string &input);
+
 // replaces spaces by delim in a string
 std::string unspace(const std::string &input, char delim = '_');
 

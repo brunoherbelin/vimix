@@ -31,6 +31,7 @@
 #define OSC_ALL                "/all"
 #define OSC_SELECTION          "/selection"
 #define OSC_SOURCEID           "(\\/#?)[[:digit:]]+$" // index or unique id
+#define OSC_NESTED_SEPARATOR   '~' // e.g. '/vimix/Bundle~Source/alpha' for a source inside a bundle
 #define OSC_BATCH              "(\\/batch#)[[:digit:]]+$"
 #define OSC_CURRENT            "/current"
 #define OSC_NEXT               "/next"
@@ -180,7 +181,8 @@ protected:
                             osc::ReceivedMessageArgumentStream arguments);
     bool receiveBatchAttribute(int batch, const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);
-    bool receiveKineticAttribute(class Automaton *target, const std::string &attribute,
+    bool receiveKineticAttribute(class Automaton *target, class AutomatonRig *rig,
+                            const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);
     bool receiveSessionAttribute(const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);

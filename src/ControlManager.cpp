@@ -83,11 +83,43 @@
 //std::mutex Control::input_access_;
 
 // OSC addresses sources of the live session, whatever is edited (DRAFT or BUNDLE)
-static Source *liveSource(const std::string &name)
+
+// Nested name 'Bundle~Inner~Name' : returns the session where 'Name' is to be found
+// (nullptr if a parent is missing or has no inner session), and sets name to 'Name'
+static Session *resolveSession(std::string &name)
 {
     Session *se = Mixer::manager().liveSession();
-    SourceList::iterator it = se->find(name);
-    return it != se->end() ? *it : nullptr;
+    size_t pos = name.find(OSC_NESTED_SEPARATOR);
+    while (se != nullptr && pos != std::string::npos) {
+        // find the parent source in the current session
+        SourceList::iterator it = se->find(name.substr(0, pos));
+        SessionSource *parent = it != se->end() ? dynamic_cast<SessionSource *>(*it) : nullptr;
+        // continue in its inner session (bundle or session file)
+        se = parent ? parent->session() : nullptr;
+        name = name.substr(pos + 1);
+        pos = name.find(OSC_NESTED_SEPARATOR);
+    }
+    return se;
+}
+
+// Nested name of a source in the live session (e.g. 'Bundle~Source'), and the session containing it
+static bool liveSourcePath(Session *se, Source *s, std::string &path, Session **owner)
+{
+    if (se == nullptr || s == nullptr)
+        return false;
+    for (SourceList::iterator it = se->begin(); it != se->end(); ++it) {
+        if (*it == s) {
+            path = s->name();
+            *owner = se;
+            return true;
+        }
+        SessionSource *ss = dynamic_cast<SessionSource *>(*it);
+        if (ss && liveSourcePath(ss->session(), s, path, owner)) {
+            path = ss->name() + OSC_NESTED_SEPARATOR + path;
+            return true;
+        }
+    }
+    return false;
 }
 
 static Source *liveSource(uint64_t id)
@@ -299,9 +331,21 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                 // usual case, addressing the source by its name
                 else {
                     // try to find source by given name
-                    Source *s = liveSource(target.substr(1));
-                    // otherwise try to find a kinetic by given name (in the live session)
-                    Automaton *a = s ? nullptr : Mixer::manager().liveSession()->automatons()->find(target.substr(1));
+                    // get the session where to look for the target, possibly inside
+                    // bundles or session files (e.g. '/vimix/Bundle~Source/alpha')
+                    std::string name = target.substr(1);
+                    Session *se = resolveSession(name);
+                    Source *s = nullptr;
+                    Automaton *a = nullptr;
+                    if (se) {
+                        // try to find source by given name
+                        SourceList::iterator it = se->find(name);
+                        if (it != se->end())
+                            s = *it;
+                        // otherwise try to find a kinetic by given name
+                        else
+                            a = se->automatons()->find(name);
+                    }
                     // if a source with the given target name or index was found
                     if (s) {
                         // apply attributes to source
@@ -311,7 +355,7 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                     }
                     // if a kinetic with the given target name was found
                     else if (a) {
-                        if ( !Control::manager().receiveKineticAttribute(a, attribute, m.ArgumentStream()) )
+                        if ( !Control::manager().receiveKineticAttribute(a, se->automatons(), attribute, m.ArgumentStream()) )
                             Log::Info(CONTROL_OSC_MSG "Unknown attribute '%s' for kinetic %s requested by %s.", attribute.c_str(), target.c_str(), sender);
                     }
                     else
@@ -1331,10 +1375,10 @@ bool Control::receiveSourceAttribute(Source *target, const std::string &attribut
     return send_feedback;
 }
 
-bool Control::receiveKineticAttribute(Automaton *target, const std::string &attribute,
+bool Control::receiveKineticAttribute(Automaton *target, AutomatonRig *rig, const std::string &attribute,
                                      osc::ReceivedMessageArgumentStream arguments)
 {
-    if (target == nullptr)
+    if (target == nullptr || rig == nullptr)
         return false;
 
     // the action to execute on the kinetic (see InputCallbacks::kineticCall)
@@ -1377,7 +1421,7 @@ bool Control::receiveKineticAttribute(Automaton *target, const std::string &attr
         return false;
 
     // same behavior as input mapping (e.g. play of a single cycle plays it again)
-    InputCallbacks::kineticCall(Mixer::manager().liveSession()->automatons(), target, action,
+    InputCallbacks::kineticCall(rig, target, action,
                                 Metronome::manager().beats());
     delete action;
 
@@ -1689,13 +1733,19 @@ void Control::sendSourceAttibutes(const IpEndpointName &remoteEndpoint,
 
         if (attr.compare("name") == 0) {
             address += OSC_SOURCE_NAME;
-            p << osc::BeginMessage( address.c_str() ) << _s->name().c_str() << osc::EndMessage;
+            // nested name to address the source (e.g. 'Bundle~Source'), or its name if not in live session
+            std::string path = _s->name();
+            Session *owner = nullptr;
+            liveSourcePath(Mixer::manager().liveSession(), _s, path, &owner);
+            p << osc::BeginMessage( address.c_str() ) << path.c_str() << osc::EndMessage;
         }
         else if (attr.compare("index") == 0) {
             address += "/index";
-            SourceList::iterator it = Mixer::manager().liveSession()->find(_s);
-            if (it != Mixer::manager().liveSession()->end()) {
-                int sourceIndex = Mixer::manager().liveSession()->index(it);
+            // index in the session containing the source (live session or inside bundle)
+            std::string path;
+            Session *owner = nullptr;
+            if ( liveSourcePath(Mixer::manager().liveSession(), _s, path, &owner) ) {
+                int sourceIndex = owner->index( owner->find(_s) );
                 p << osc::BeginMessage( address.c_str() ) << sourceIndex << osc::EndMessage;
             }
         }

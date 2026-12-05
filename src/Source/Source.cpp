@@ -491,12 +491,12 @@ Source::~Source()
 void Source::setName (const std::string &name)
 {
     if (!name.empty())
-        name_ = BaseToolkit::unspace( BaseToolkit::transliterate(name) );
+        name_ = BaseToolkit::unspace( BaseToolkit::validName(name) );
     else
         name_.clear();
 
     // no name given, or nothing remains after transliteration
-    // (e.g. a name made only of characters removed by transliterate, like "@!#$*%~")
+    // (e.g. a name made only of characters removed by validName, like "!#$*%~/")
     if (name_.empty())
         name_ = "Source";
 

@@ -111,7 +111,7 @@ std::string BaseToolkit::transliterate(const std::string &input)
 
     status = U_ZERO_ERROR;
     icu::Transliterator *secondTrans = icu::Transliterator::createInstance(
-                "any-NFKD ; [:Nonspacing Mark:] Remove; [!#$*%~] Remove; NFKC", UTRANS_FORWARD, status);
+                "any-NFKD ; [:Nonspacing Mark:] Remove; NFKC", UTRANS_FORWARD, status);
     if (secondTrans != nullptr && U_SUCCESS(status)) {
         secondTrans->transliterate(ucs);
         delete secondTrans;
@@ -130,6 +130,15 @@ std::string BaseToolkit::transliterate(const std::string &input)
     return result;
 }
 
+std::string BaseToolkit::validName(const std::string &input)
+{
+    // reserved characters are removed
+    std::string output = transliterate(input);
+    output.erase( std::remove_if(output.begin(), output.end(), [](char c) {
+                      return std::string(NAME_RESERVED_CHARACTERS).find(c) != std::string::npos;
+                  }), output.end() );
+    return output;
+}
 
 std::string BaseToolkit::unspace(const std::string &input, char delim)
 {
