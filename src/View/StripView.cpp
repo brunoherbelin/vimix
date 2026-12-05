@@ -49,7 +49,7 @@
 // default aspect ratio of thumbnails not yet loaded
 #define DEFAULT_ASPECT_RATIO (16.f / 9.f)
 
-StripView::StripView(Mode m, const std::string &item_name) : View(m), current_(-1), center_(-1), start_from_end_(false), leave_target_(-1),
+StripView::StripView(Mode m, const std::string &item_name) : View(m), current_(-1), center_(-1), start_from_end_(false),
     item_name_(item_name), strip_animate_(false), strip_scroll_(0.f), strip_target_(glm::vec3(1e6f)),
     item_height_(1.f), start_time_(0)
 {
@@ -82,7 +82,6 @@ void StripView::clearItems()
     items_.clear();
     current_ = -1;
     center_ = -1;
-    leave_target_ = -1;
 }
 
 void StripView::addItem(SessionThumbnailSource *item)
@@ -337,15 +336,6 @@ void StripView::update(float dt)
 
     // perform transition
     animate(dt);
-
-    // leave view once the requested item is opened
-    if ( leave_target_ > -1 && !busy() ) {
-        if ( isOpened(leave_target_) )
-            Mixer::manager().setView(View::MIXING);
-        // failed to open: stay
-        else
-            leave_target_ = -1;
-    }
 }
 
 void StripView::draw()
@@ -501,28 +491,17 @@ bool StripView::doubleclic (glm::vec2 P)
         return true;
     }
 
-    // double clic on an item
+    // double clic on an item: opened on first clic
     if (pick.first != nullptr) {
-        for (size_t i = 0; i < items_.size(); ++i) {
-            if ( items_[i]->contains(pick.first) ) {
-                const int index = static_cast<int>(i);
-                if ( !busy() ) {
-                    // double clic on the currently opened item: just exit
-                    if ( isOpened(index) ) {
-                        Mixer::manager().setView(View::MIXING);
-                        return true;
-                    }
-                    // otherwise open it
-                    open(index);
-                }
-                // exit when done opening the item
-                // (NB: usually already started on first clic)
-                if ( index == current_ && busy() )
-                    leave_target_ = index;
-                break;
-            }
+        for (auto it = items_.begin(); it != items_.end(); ++it) {
+            if ( (*it)->contains(pick.first) )
+                return true;
         }
     }
+
+    // double clic in background: exit (as with escape key)
+    UserInterface::manager().navigator.discardPannel();
+    UserInterface::manager().setView(View::MIXING);
 
     // double clic is always used in this view
     return true;

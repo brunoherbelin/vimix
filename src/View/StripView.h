@@ -79,8 +79,6 @@ protected:
     int center_;
     // without current item, navigation starts from the end of the list (previous is the last item)
     bool start_from_end_;
-    // leave the view once this item is opened (double clic)
-    int leave_target_;
 
 private:
     void layout();

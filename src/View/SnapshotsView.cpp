@@ -117,12 +117,8 @@ void SnapshotsView::sync()
     for (auto id = capturing_.begin(); !changed && id != capturing_.end(); ++id)
         changed = Action::manager().captured(*id);
 
-    if (changed) {
-        const uint64_t target = leave_target_ > -1 ? ids_[leave_target_] : 0;
+    if (changed)
         build();
-        if (target > 0)
-            leave_target_ = indexOf(target);
-    }
 
     // follow version restored (e.g. from session panel)
     const int i = indexOf(Action::manager().restoredSnapshot());

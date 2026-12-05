@@ -262,12 +262,8 @@ void PresentationView::animate(float dt)
     if (transition_d_ >= 0.f) {
         Session *se = transition_source_->detach();
         transition_source_ = nullptr;
-        if (se != nullptr) {
+        if (se != nullptr)
             Mixer::manager().set(se);
-            // leave view if requested (session is set at next update)
-            if ( leave_target_ > -1 )
-                Mixer::manager().setView(View::MIXING);
-        }
     }
 }
 
