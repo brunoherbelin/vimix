@@ -174,9 +174,13 @@ void SessionVisitor::saveSnapshots(tinyxml2::XMLDocument *doc, Session *session)
 
         // access to session snapshot
         session->snapshots()->access_.lock();
+        // (except the temporary snapshot)
+        const std::string temporary = SNAPSHOT_NODE(session->snapshots()->temporary_);
         const XMLElement* N = session->snapshots()->xmlDoc_->FirstChildElement();
-        for( ; N ; N=N->NextSiblingElement())
-            snapshots->InsertEndChild( N->DeepClone( doc ));
+        for( ; N ; N=N->NextSiblingElement()) {
+            if (temporary != N->Name())
+                snapshots->InsertEndChild( N->DeepClone( doc ));
+        }
         session->snapshots()->access_.unlock();
 
         // insert element

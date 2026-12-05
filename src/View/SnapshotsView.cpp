@@ -70,6 +70,8 @@ std::string SnapshotsView::label(int i) const
 
 void SnapshotsView::setSnapshots()
 {
+    // latest state as last version, to come back to it
+    Action::manager().snapshotLatest();
     build();
     restart();
 }
@@ -79,6 +81,7 @@ void SnapshotsView::build()
     clearItems();
     ids_.clear();
     labels_.clear();
+    capturing_.clear();
 
     // versions of the live session, in chronological order
     session_ = Mixer::manager().liveSession();
@@ -87,6 +90,8 @@ void SnapshotsView::build()
         const std::string l = Action::manager().label(*id);
         ids_.push_back(*id);
         labels_.push_back(l);
+        if (!Action::manager().captured(*id))
+            capturing_.push_back(*id);
         addItem( new SessionThumbnailSource(Action::manager().thumbnail(*id), l) );
     }
 
@@ -108,9 +113,9 @@ void SnapshotsView::sync()
     bool changed = session_ != Mixer::manager().liveSession()
                    || snapshots_ != Action::manager().snapshots();
 
-    // version was being captured when the list was set
-    for (size_t i = 0; !changed && i < ids_.size(); ++i)
-        changed = labels_[i].empty() && !Action::manager().label(ids_[i]).empty();
+    // version was being captured when the list was set (label and thumbnail incomplete)
+    for (auto id = capturing_.begin(); !changed && id != capturing_.end(); ++id)
+        changed = Action::manager().captured(*id);
 
     if (changed) {
         const uint64_t target = leave_target_ > -1 ? ids_[leave_target_] : 0;
@@ -145,10 +150,13 @@ void SnapshotsView::leave(bool restore_workspace)
 {
     // finish animation
     Action::manager().finish();
+    // remove version of the state at start
+    Action::manager().removeLatest();
 
     // free thumbnails
     clearItems();
     snapshots_.clear();
+    capturing_.clear();
     ids_.clear();
     labels_.clear();
     session_ = nullptr;

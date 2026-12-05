@@ -385,12 +385,14 @@ static std::string uniqueSnapshotLabel(const std::string &base, const std::list<
     return prefix + std::to_string(last + 1);
 }
 
-void Action::takeSnapshot(Session *se, const std::string &label, bool create_thread)
+uint64_t Action::takeSnapshot(Session *se, const std::string &label, bool create_thread, bool numbered)
 {
+    u_int64_t id = 0;
+
     if (se !=nullptr) {
 
         // create snapshot id
-        u_int64_t id = BaseToolkit::uniqueId();
+        id = BaseToolkit::uniqueId();
 
         // create unique label among the labels of snapshots of the session
         std::list<std::string> names;
@@ -401,7 +403,8 @@ void Action::takeSnapshot(Session *se, const std::string &label, bool create_thr
                 names.push_back(l);
         }
         se->snapshots()->access_.unlock();
-        const std::string _label = uniqueSnapshotLabel(label, names);
+        const bool available = std::find(names.begin(), names.end(), label) == names.end();
+        const std::string _label = numbered || !available ? uniqueSnapshotLabel(label, names) : label;
 
         // inform session of its new snapshot
         se->snapshots()->keys_.push_back(id);
@@ -416,6 +419,8 @@ void Action::takeSnapshot(Session *se, const std::string &label, bool create_thr
         Log::Info("Snapshot stored %d '%s'", id, _label.c_str());
 #endif
     }
+
+    return id;
 }
 
 void Action::snapshot(const std::string &label)
@@ -430,6 +435,49 @@ void Action::snapshot(const std::string &label)
     // take the snapshot on current session (with a unique label)
     takeSnapshot(Mixer::manager().liveSession(), label, true);
 
+}
+
+void Action::snapshotLatest()
+{
+    // not in Draft mode, nor if previous temporary snapshot is not removed yet
+    SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+    if (Draft::manager().active() || snapshots->temporary_ > 0)
+        return;
+    // finish snapshot animation
+    finish();
+    // take the temporary snapshot on current session
+    snapshots->temporary_ = takeSnapshot(Mixer::manager().liveSession(), "Latest state", true, false);
+}
+
+void Action::removeLatest()
+{
+    SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+    if (snapshots->temporary_ < 1)
+        return;
+    // not in the list of snapshots anymore
+    snapshots->keys_.remove(snapshots->temporary_);
+    // remove it now if possible (otherwise in update)
+    removeTemporary();
+}
+
+void Action::removeTemporary()
+{
+    SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+
+    // do not wait if the snapshot is being captured (the capture thread waits for rendering)
+    if (!snapshots->access_.try_lock())
+        return;
+    XMLElement *node = snapshots->xmlDoc_->FirstChildElement( SNAPSHOT_NODE(snapshots->temporary_).c_str() );
+    if (node) {
+        // forget node if it was open
+        if (snapshot_node_ == node) {
+            snapshot_node_ = nullptr;
+            snapshot_id_ = 0;
+        }
+        snapshots->xmlDoc_->DeleteChild( node );
+        snapshots->temporary_ = 0;
+    }
+    snapshots->access_.unlock();
 }
 
 void Action::open(uint64_t snapshotid)
@@ -605,6 +653,19 @@ std::list<uint64_t> Action::snapshots() const
     return Mixer::manager().liveSession()->snapshots()->keys_;
 }
 
+bool Action::captured(uint64_t snapshotid) const
+{
+    SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+
+    // capture thread locks access until the snapshot is complete (do not wait)
+    if (!snapshots->access_.try_lock())
+        return false;
+    const bool found = snapshots->xmlDoc_->FirstChildElement( SNAPSHOT_NODE(snapshotid).c_str() ) != nullptr;
+    snapshots->access_.unlock();
+
+    return found;
+}
+
 std::list<std::string> Action::labels() const
 {
     std::list<std::string> names;
@@ -662,6 +723,10 @@ bool Action::setLabel (uint64_t snapshotid, const std::string &label)
             return false;
         // change attribute
         snapshot_node_->SetAttribute("label", label.c_str());
+        // a temporary snapshot renamed by the user is kept
+        SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+        if (snapshots->temporary_ == snapshot_id_)
+            snapshots->temporary_ = 0;
         return true;
     }
 
@@ -701,6 +766,8 @@ void Action::remove(uint64_t snapshotid)
         se->snapshots()->access_.lock();
         se->snapshots()->xmlDoc_->DeleteChild( snapshot_node_ );
         se->snapshots()->keys_.remove( snapshot_id_ );
+        if (se->snapshots()->temporary_ == snapshot_id_)
+            se->snapshots()->temporary_ = 0;
         se->snapshots()->access_.unlock();
     }
 
@@ -852,6 +919,12 @@ void Action::update(float dt)
         else
             Log::Notify("%d identical version%s removed.", static_cast<int>(found.size()), found.size() > 1 ? "s" : "");
     }
+
+    // temporary snapshot to remove was being captured
+    const SessionSnapshots *snapshots = Mixer::manager().liveSession()->snapshots();
+    if (snapshots->temporary_ > 0 && std::find(snapshots->keys_.begin(), snapshots->keys_.end(),
+                                               snapshots->temporary_) == snapshots->keys_.end())
+        removeTemporary();
 
     if (!animating_)
         return;

@@ -50,10 +50,18 @@ public:
     FrameBufferImage *thumbnail (uint s) const;
 
     // Snapshots
-    static void takeSnapshot (Session *se, const std::string &label, bool create_thread);
+    // take a snapshot of the session (label made unique, by adding a number if necessary
+    // or always if numbered), returns its id
+    static uint64_t takeSnapshot (Session *se, const std::string &label, bool create_thread, bool numbered = true);
     void snapshot (const std::string &label = "");
+    // temporary snapshot of the latest state of live session, not saved in session file
+    // and removed with removeLatest() (unless renamed by the user)
+    void snapshotLatest ();
+    void removeLatest ();
     void clearSnapshots ();
     std::list<uint64_t> snapshots () const;
+    // snapshot is complete (false while being captured in a thread)
+    bool captured (uint64_t snapshotid) const;
     uint64_t currentSnapshot () const { return snapshot_id_; }
 
     void open    (uint64_t snapshotid);
@@ -105,6 +113,8 @@ private:
     std::mutex history_access_;
     static void storeSession(Session *se, std::string label, bool thumbnail);
     void restore(uint target);
+    // remove the temporary snapshot of the live session, unless it is being captured
+    void removeTemporary ();
 
     uint64_t snapshot_id_;
     tinyxml2::XMLElement *snapshot_node_;

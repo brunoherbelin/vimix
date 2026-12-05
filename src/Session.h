@@ -40,6 +40,8 @@ struct SessionSnapshots {
     std::mutex access_;
     // duration of transition between snapshots (ms)
     float duration_ = 1000.f;
+    // id of a temporary snapshot, not saved in session file
+    uint64_t temporary_ = 0;
 };
 
 class Session

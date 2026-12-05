@@ -36,6 +36,8 @@ private:
 
     // ids of versions, in the order of items
     std::list<uint64_t> snapshots_;
+    // versions being captured when the list was set
+    std::list<uint64_t> capturing_;
     std::vector<uint64_t> ids_;
     std::vector<std::string> labels_;
     Session *session_;
