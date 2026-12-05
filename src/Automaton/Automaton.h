@@ -114,6 +114,20 @@ public:
     inline bool reverse () const { return reverse_; }
     inline void setReverse (bool on) { reverse_ = on; }
 
+    // pattern of the loop: a sequence of cycles, played (true) or holding at the start of
+    // the cycle (false), e.g. 1100: two cycles of motion, then nothing for two cycles.
+    // The whole pattern repeats, shifted by 'offset'. Not used for one cycle (shot).
+    // Empty if none (also given a single cycle), at most MAX_PATTERN cycles, at least
+    // one played (otherwise ignored)
+    static constexpr size_t MAX_PATTERN = 16;
+    inline const std::vector<bool> &pattern () const { return pattern_; }
+    void setPattern (const std::vector<bool> &steps);
+    // duration in beats of the loop: the period, times the number of cycles of the pattern
+    // (the period for one cycle)
+    double repetition () const;
+    // progress [0 1[ in the cycle when looping at given beat time (0 if not played in the pattern)
+    double progressAt (double beats) const;
+
     // geometry: control points in scene coordinates of the view (ignored if their number
     // is not accepted), and default geometry centered on given point, of given size
     inline const std::vector<glm::vec2> &controls () const { return controls_; }
@@ -215,6 +229,7 @@ protected:
     double offset_;
     int shape_;
     bool reverse_;
+    std::vector<bool> pattern_;
     std::vector<glm::vec2> controls_;
     double progress_;
 

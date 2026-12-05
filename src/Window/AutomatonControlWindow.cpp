@@ -17,6 +17,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -247,10 +248,10 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
     // line of time in seconds below the rows (same height as the line of beats)
     const float footer_h = header_h;
 
-    // the width of the timeline is the longest cycle
+    // the width of the timeline is the longest cycle (or pattern of cycles)
     double span = 1.0;
     for (auto it = rig->begin(); it != rig->end(); ++it)
-        span = std::max(span, (*it)->period());
+        span = std::max(span, (*it)->repetition());
     // timeline shows the current page of time
     const double beats = rig->beats();
     double page = std::floor(beats / span) * span;
@@ -446,6 +447,8 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
 
         // one cycle (not looping): a shot on its own clock
         const bool once = !a->loop();
+        // looping: duration of the cycle, or of all cycles of the pattern
+        const double r = a->repetition();
 
         // clic in the timeline also selects
         ImGui::SetCursorScreenPos(ImVec2(x0, y));
@@ -461,7 +464,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             if (ImGui::IsItemActivated()) {
                 drag_offset_ = a->offset();
                 drag_period_ = a->period();
-                drag_anchor_ = once ? page : drag_offset_ + std::floor((page - drag_offset_) / drag_period_) * drag_period_;
+                drag_anchor_ = once ? page : drag_offset_ + std::floor((page - drag_offset_) / r) * r;
                 drag_anchor_x_ = X(drag_anchor_);
                 drag_span_ = span;
                 drag_page_ = page;
@@ -482,8 +485,10 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                     p = std::min(64.0, std::max(0.25, p));
                     // a cycle still starts at the anchor (exact: no rounding needed)
                     a->setPeriod(p);
-                    if (!once)
-                        a->setOffset( drag_anchor_ - p * std::floor(drag_anchor_ / p) );
+                    if (!once) {
+                        const double rp = a->repetition();
+                        a->setOffset( drag_anchor_ - rp * std::floor(drag_anchor_ / rp) );
+                    }
                 }
             }
             if (ImGui::IsItemDeactivated()) {
@@ -504,7 +509,14 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                 snprintf(info, 64, "%g beat%s / cycle, no phase shift", a->period(), a->period() == 1.0 ? "" : "s");
             else
                 snprintf(info, 64, "%g beat%s / cycle, shift by %+g", a->period(), a->period() == 1.0 ? "" : "s", a->offset());
-            ImGuiToolkit::ToolTip(info);
+            // pattern of cycles, if any (e.g. "1100")
+            std::string tip(info);
+            if (!once && !a->pattern().empty()) {
+                tip += "\npattern ";
+                for (bool s : a->pattern())
+                    tip += s ? '1' : '0';
+            }
+            ImGuiToolkit::ToolTip(tip.c_str());
         }
 
         // mode of drag on timeline (selected automaton only): toggle up / down
@@ -557,7 +569,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         const bool still = a->paused() || a->resuming() || !a->active();
         double th = beats;
         if (still)
-            th = a->time() - a->period() * std::floor((a->time() - page) / a->period());
+            th = a->time() - r * std::floor((a->time() - page) / r);
 
         // one cycle (not looping): a shot on its own clock, left aligned
         // (the moment it will start is shown in beats, see below)
@@ -577,13 +589,15 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             for (int k = 0; k <= N; ++k) {
                 const double t = t0 + (t1 - t0) * double(k) / double(N);
                 const float u = once ? float(std::min((t - t_start) / a->period(), std::nextafter(1.0, 0.0)))
-                                     : float(AutomatonMath::progress(t, a->period(), a->offset()));
+                                     : float(a->progressAt(t));
                 points.push_back( ImVec2(X(t), low - (low - top) * a->curve(u)) );
             }
             dl->AddPolyline(points.data(), (int) points.size(), col_curve, false, width_curve);
         }
 
         // events: start of cycles and remarkable instants (and end of cycle if one only)
+        // (pattern: remarkable instants only in cycles played, thick mark at its start)
+        const std::vector<bool> pattern = once ? std::vector<bool>() : a->pattern();
         std::vector<float> events = a->events();
         events.insert(events.begin(), 0.f);
         if (once)
@@ -592,12 +606,20 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
         const double c1 = once ? 0.0 : c0 + std::ceil(span / a->period()) + 1.0;
         const double origin_cycles = once ? t_start : a->offset();
         for (double c = c0; c <= c1; c += 1.0) {
+            // cycle in the pattern
+            size_t k = 0;
+            if (!pattern.empty()) {
+                const double n = double(pattern.size());
+                k = std::min(size_t(c - n * std::floor(c / n)), pattern.size() - 1);
+            }
             for (size_t e = 0; e < events.size(); ++e) {
+                if (e > 0 && !pattern.empty() && !pattern[k])
+                    break;
                 const double t = origin_cycles + (c + events[e]) * a->period();
                 if (t < page - 1e-6 || t > page + span + 1e-6)
                     continue;
                 const float x = X(t);
-                const bool bound = e == 0 || (once && e + 1 == events.size());
+                const bool bound = (e == 0 && k == 0) || (once && e + 1 == events.size());
                 dl->AddLine(ImVec2(x, y + 2.f), ImVec2(x, y + row_h - 2.f), col_mark, bound ? 2.f : 1.f);
                 if (selected)
                     marks.push_back(x);
@@ -794,7 +816,7 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
     const float x_left  = ImGui::GetCursorScreenPos().x;
     const float x_right = top.x + bar_width;
-    const float w_icons = bar_height * ((directional ? 2.f : 1.f) + (a->loop() ? 0.f : 1.f));
+    const float w_icons = bar_height * (directional ? 3.f : 2.f);
     const float w_sep   = ImGui::CalcTextSize("|").x + 2.f * h_space;
     float w_combo = 0.f;
     if (pa && !pa->links().empty()) {
@@ -836,6 +858,12 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
             rig->unlock();
             Action::manager().store(a->name() + (a->sync() ? ": Sync to beat" : ": Single shot"));
         }
+        ImGui::SameLine(0, h_space);
+    }
+    // pattern of cycles (looping only; popup drawn with the default style, below)
+    else {
+        if (ImGuiToolkit::IconButton(ICON_FA_ELLIPSIS_H, "Pattern\nCycles played or holding in the loop"))
+            ImGui::OpenPopup("##AutomatonPattern");
         ImGui::SameLine(0, h_space);
     }
 
@@ -911,6 +939,12 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
 
     ImGui::PopStyleColor(5);
 
+    // pattern of cycles
+    if (ImGui::BeginPopup("##AutomatonPattern")) {
+        DrawPattern(rig, a);
+        ImGui::EndPopup();
+    }
+
     // move cursor below the bar
     ImGui::SetCursorScreenPos(top + ImVec2(0.f, bar_height + v_space));
 
@@ -920,4 +954,49 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         Action::manager().store(label);
     }
     return del;
+}
+
+void AutomatonControlWindow::DrawPattern (AutomatonRig *rig, Automaton *a)
+{
+    // cycles of the pattern (without pattern: a single cycle played)
+    std::vector<bool> steps = a->pattern();
+    if (steps.empty())
+        steps.assign(1, true);
+    const float width = float(Automaton::MAX_PATTERN) * ImGui::GetTextLineHeightWithSpacing();
+
+    // number of cycles in the pattern (new cycles holding)
+    int n = int(steps.size());
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::SliderInt("##PatternCycles", &n, 1, int(Automaton::MAX_PATTERN), "")) {
+        steps.resize(size_t(n), false);
+        // (at least one cycle played)
+        if (std::find(steps.begin(), steps.end(), true) == steps.end())
+            steps.front() = true;
+        rig->lock();
+        a->setPattern(steps);
+        rig->unlock();
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        Action::manager().store(a->name() + ": Pattern");
+
+    // cycles played or holding (the last cycle played cannot hold)
+    static const char *tooltips[2] = { "Hold", "Play" };
+    const long played = std::count(steps.begin(), steps.end(), true);
+    for (size_t k = 0; k < steps.size(); ++k) {
+        ImGui::PushID(int(k));
+        bool on = steps[k];
+        const bool locked = on && played < 2;
+        ImGuiToolkit::PushDisabled(locked);
+        if (ImGuiToolkit::IconToggle(ICON_VI_PATTERN_HOLD, ICON_VI_PATTERN_MOTION, &on, tooltips) && !locked) {
+            steps[k] = on;
+            rig->lock();
+            a->setPattern(steps);
+            rig->unlock();
+            Action::manager().store(a->name() + ": Pattern");
+        }
+        ImGuiToolkit::PopDisabled(locked);
+        ImGui::PopID();
+        if (k + 1 < steps.size())
+            ImGui::SameLine(0, 0);
+    }
 }

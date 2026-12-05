@@ -310,6 +310,8 @@
 #define ICON_VI_PHASE_RESET      17,  9
 #define ICON_VI_PHASE_UNLOCKED   13,  17
 #define ICON_VI_PHASE_LOCKED     14,  17
+#define ICON_VI_PATTERN_MOTION   10, 11
+#define ICON_VI_PATTERN_HOLD      7, 11
 
 // Layouts
 #define ICON_VI_LAYOUT_1        15, 17
@@ -422,7 +424,6 @@
 // #define ICON_VI_UNDEFINED_93   6, 11
 // #define ICON_VI_UNDEFINED_94   8, 11
 // #define ICON_VI_UNDEFINED_95   9, 11
-// #define ICON_VI_UNDEFINED_96  10, 11
 // #define ICON_VI_UNDEFINED_97  11, 11
 // #define ICON_VI_UNDEFINED_98  12, 11
 // #define ICON_VI_UNDEFINED_99  13, 11

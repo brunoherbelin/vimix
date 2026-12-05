@@ -1323,6 +1323,13 @@ void SessionVisitor::visit (Automaton& a)
     node->SetAttribute("offset", a.offset());
     node->SetAttribute("shape", a.shape());
     node->SetAttribute("reverse", a.reverse());
+    // pattern of the cycle as a string of steps (e.g. "11000")
+    if (!a.pattern().empty()) {
+        std::string steps;
+        for (bool s : a.pattern())
+            steps += s ? '1' : '0';
+        node->SetAttribute("pattern", steps.c_str());
+    }
     node->SetAttribute("loop", a.loop());
     node->SetAttribute("sync", a.sync());
     if (!a.loop())

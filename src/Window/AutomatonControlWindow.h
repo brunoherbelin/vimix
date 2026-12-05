@@ -32,6 +32,7 @@ class AutomatonControlWindow : public WorkspaceWindow
 
     void RenderTimelines (AutomatonRig *rig);
     bool DrawControlBar (AutomatonRig *rig, Automaton *a);
+    void DrawPattern (AutomatonRig *rig, Automaton *a);
 
 public:
     AutomatonControlWindow ();

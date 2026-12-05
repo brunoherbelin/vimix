@@ -231,15 +231,16 @@ void Automaton::restart (double beats, bool phaselock)
         setResuming(true);
         return;
     }
-    // beat time where the cycle starts
+    // beat time where the cycle starts (the first cycle of the pattern, if any)
+    const double r = repetition();
     double start = beats;
     // phase locked: next start of the cycle in phase (now if on it), the phase is unchanged
     if (phaselock)
-        start = offset_ + period_ * std::ceil((beats - offset_) / period_ - 1e-6);
+        start = offset_ + r * std::ceil((beats - offset_) / r - 1e-6);
     // otherwise on the next beat, with the phase changed for the cycle to start on that beat
     else {
         start = nextBeat(beats);
-        offset_ = start - period_ * std::floor(start / period_);
+        offset_ = start - r * std::floor(start / r);
     }
     // the state is the start of the cycle at that time
     time_ = start;
@@ -260,7 +261,7 @@ void Automaton::changeMode (bool loop, bool sync)
     resume_at_ = TIME_UNSET;
     // one cycle: start the shot from the current progress in the cycle
     if (was_loop && !loop_) {
-        shot_ = AutomatonMath::progress(time_, period_, offset_);
+        shot_ = progressAt(time_);
         shot_from_ = TIME_UNSET;
     }
     // looping again: at the same progress in the cycle (when paused)
@@ -300,6 +301,39 @@ void Automaton::setOffset (double o)
 {
     offset_ = o;
     stop_at_ = TIME_UNSET;
+}
+
+void Automaton::setPattern (const std::vector<bool> &steps)
+{
+    if (steps.size() > MAX_PATTERN)
+        return;
+    if (!steps.empty() && std::find(steps.begin(), steps.end(), true) == steps.end())
+        return;
+    // (a single cycle is no pattern)
+    pattern_ = steps.size() > 1 ? steps : std::vector<bool>();
+    // compute again when to stop or to resume (see animate)
+    stop_at_ = TIME_UNSET;
+    resume_at_ = TIME_UNSET;
+}
+
+double Automaton::repetition () const
+{
+    if (!loop_ || pattern_.empty())
+        return period_;
+    return period_ * double(pattern_.size());
+}
+
+double Automaton::progressAt (double beats) const
+{
+    // cycle of the pattern at that time: holding at the start if not played
+    if (loop_ && !pattern_.empty()) {
+        const double n = double(pattern_.size());
+        double c = AutomatonMath::cycle(beats, period_, offset_);
+        c -= n * std::floor(c / n);
+        if (!pattern_[std::min(size_t(c), pattern_.size() - 1)])
+            return 0.0;
+    }
+    return AutomatonMath::progress(beats, period_, offset_);
 }
 
 void Automaton::setControls (const std::vector<glm::vec2> &c)
@@ -398,26 +432,28 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
         updateGrips();
         return;
     }
+    // duration of the loop: the cycle, or all cycles of the pattern
+    const double r = repetition();
     if (resuming_) {
         // first beat time from which the motion can continue where it stopped
         // (resume immediately if on the same beat)
         if (resume_at_ == TIME_UNSET) {
-            // phase locked: when the cycle comes back to the point where it stopped
+            // phase locked: when the cycle (or pattern) comes back to the point where it stopped
             if (phaselock)
-                resume_at_ = time_ + period_ * std::ceil((beats - time_) / period_ - 1e-6);
+                resume_at_ = time_ + r * std::ceil((beats - time_) / r - 1e-6);
             // otherwise the delay is a whole number of beats
             else
                 resume_at_ = time_ + std::ceil(beats - time_ - 1e-6);
         }
         if (beats >= resume_at_) {
-            // shift the phase by the delay (modulo period to keep it small)
-            // NB: no shift if phase locked (delay is a whole number of cycles)
+            // shift the phase by the delay (modulo the loop to keep it small)
+            // NB: no shift if phase locked (delay is a whole number of loops)
             if (!phaselock) {
                 double o = offset_ + (resume_at_ - time_);
-                o -= period_ * std::floor(o / period_);
+                o -= r * std::floor(o / r);
                 // keep a negative offset for display if it was
                 if (offset_ < 0.0 && o > 0.0)
-                    o -= period_;
+                    o -= r;
                 offset_ = o;
             }
             resuming_ = false;
@@ -438,7 +474,7 @@ void Automaton::animate (double beats, float uiscale, bool phaselock)
         }
         time_ = beats;
     }
-    progress_ = AutomatonMath::progress(time_, period_, offset_);
+    progress_ = progressAt(time_);
     motion();
     updateGrips();
 }

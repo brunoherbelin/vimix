@@ -641,6 +641,12 @@ void SessionLoader::loadAutomatons(tinyxml2::XMLElement *automatonsNode)
         a->setOffset( node->DoubleAttribute("offset", a->offset()) );
         a->setShape( node->IntAttribute("shape", a->shape()) );
         a->setReverse( node->BoolAttribute("reverse", false) );
+        std::vector<bool> steps;
+        if (const char *pattern = node->Attribute("pattern")) {
+            for (const char *c = pattern; *c != '\0'; ++c)
+                steps.push_back(*c == '1');
+        }
+        a->setPattern(steps);
         a->setLoop( node->BoolAttribute("loop", true) );
         a->setSync( node->BoolAttribute("sync", false) );
         if (!a->loop())
