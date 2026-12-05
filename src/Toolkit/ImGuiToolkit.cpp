@@ -482,6 +482,8 @@ bool ImGuiToolkit::IconButton(const char* icon, const char *tooltip, const char*
         ImGui::PopID();
         return false;
     }
+    // (acting on click: hovered also on top of another item, as ImGui::IsItemClicked)
+    hovered = ImGui::IsItemHovered();
     const bool ret = ImGui::IsItemClicked();
     if (tooltip != nullptr && hovered)
         ImGuiToolkit::ToolTip(tooltip, shortcut);
@@ -561,6 +563,8 @@ bool ImGuiToolkit::IconToggle(int i, int j, int i_toggle, int j_toggle, bool* to
         ImGui::PopID();
         return false;
     }
+    // (acting on click: hovered also on top of another item, as ImGui::IsItemClicked)
+    hovered = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
@@ -599,6 +603,8 @@ bool ImGuiToolkit::IconToggle(int i, int j, bool* toggle, const char *tooltip, c
         ImGui::PopID();
         return false;
     }
+    // (acting on click: hovered also on top of another item, as ImGui::IsItemClicked)
+    hovered = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
@@ -632,6 +638,8 @@ bool ImGuiToolkit::IconToggle(const char* icon, bool* toggle, const char *toolti
         ImGui::PopID();
         return false;
     }
+    // (acting on click: hovered also on top of another item, as ImGui::IsItemClicked)
+    hovered = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked()) {
         *toggle = !*toggle;
         ret = true;
