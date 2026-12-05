@@ -66,6 +66,7 @@ public:
     void reset(bool surfaces = true, bool session = true);
     void load(const std::string &filename = std::string());
     void save(const std::string &filename = std::string());
+    // set number of canvases to rows x columns and lay them out in a grid over the output
     void setLayout(int rows, int columns);
 
 protected:

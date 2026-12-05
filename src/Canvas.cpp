@@ -337,14 +337,33 @@ void Canvas::setLayout(int rows, int columns)
     // example: 2 columns and 1 row: 
     // canvas 1: crop = (-1, 0, 1, -1), scale = (0.5, 1, 1), translation = (-0.5, 0, 0) 
     // canvas 2: crop = (0, 1, 1, -1), scale = (0.5, 1, 1), translation = (0.5, 0, 0)
-    // NB : the x axis is then multiplied by the aspect ratio of the framebuffer in CanvasSource::render(), 
+    // NB : the x axis is then multiplied by the aspect ratio of the framebuffer in CanvasSource::render(),
+
+    // sanity check on grid size
+    rows = MAX(rows, 1);
+    columns = MAX(columns, 1);
+    while (rows * columns > MAX_OUTPUT_CANVAS) {
+        if (rows > columns)
+            --rows;
+        else
+            --columns;
+    }
+
+    // set the number of canvases to match the grid
+    const size_t n = (size_t) (rows * columns);
+    while (canvases_.size() < n)
+        addSurface();
+    while (canvases_.size() > n)
+        removeSurface();
 
     if (canvases_.size() == 0)
         return;
     else if (canvases_.size() == 1) {
         (*canvases_.begin())->group(View::GEOMETRY)->translation_ = glm::vec3(0.f, 0.f, 0.f);
+        (*canvases_.begin())->group(View::GEOMETRY)->rotation_ = glm::vec3(0.f, 0.f, 0.f);
         (*canvases_.begin())->group(View::GEOMETRY)->scale_ = glm::vec3(1.f, 1.f, 1.f);
         (*canvases_.begin())->group(View::GEOMETRY)->crop_ = glm::vec4(-1.f, 1.f, 1.f, -1.f);
+        (*canvases_.begin())->touch();
     }
     // general case (more than one canvas); follow columns and rows
     else {
@@ -375,6 +394,7 @@ void Canvas::setLayout(int rows, int columns)
             // Apply transformation to canvas
             (*cit)->group(View::GEOMETRY)->crop_ = glm::vec4(left, right, top, bottom);
             (*cit)->group(View::GEOMETRY)->scale_ = glm::vec3(scaleX, scaleY, 1.f);
+            (*cit)->group(View::GEOMETRY)->rotation_ = glm::vec3(0.f, 0.f, 0.f);
             (*cit)->group(View::GEOMETRY)->translation_ = glm::vec3(transX * framebuffer_->aspectRatio(), transY, 0.f);
 
             // make sure the canvas is updated

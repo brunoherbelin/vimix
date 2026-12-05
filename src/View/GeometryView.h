@@ -1,6 +1,7 @@
 #ifndef GEOMETRYVIEW_H
 #define GEOMETRYVIEW_H
 
+#include <vector>
 #include "View.h"
 
 class CanvasSurface;
@@ -52,6 +53,12 @@ private:
     uint canvas_current_;
     Group *canvas_stored_status_;
     Node *canvas_overlay_crop_;
+    int preset_rows_;
+    int preset_columns_;
+    // geometry of canvases when entering canvas edition (to detect changes)
+    std::vector<glm::mat4> canvas_snapshot_;
+    void snapshotCanvas();
+    bool canvasChanged();
 
     enum GeometryModes {
         EDIT_SOURCES = 0,

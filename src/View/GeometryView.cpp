@@ -174,6 +174,9 @@ GeometryView::GeometryView() : View(GEOMETRY)
     scene.ws()->attach( canvas_scene_ );
     // no current canvas
     current_canvas_ = nullptr;
+    // default grid in canvas presets
+    preset_rows_ = 2;
+    preset_columns_ = 2;
 
     // will be init later
     overlay_selection_scale_ = nullptr;
@@ -446,6 +449,9 @@ void GeometryView::draw()
                                 Mixer::selection().clear();
                                 // select first canvas as current if not already one selected
                                 setCurrentCanvas(*Canvas::manager().begin());
+                                // save status on enter (to cancel changes) and remember it
+                                Canvas::manager().save();
+                                snapshotCanvas();
                             }
                             else {
                                 // temporarily disable current mode of canvas
@@ -463,6 +469,57 @@ void GeometryView::draw()
 
             // CANVAS EDIT OPTIONS
             if (editor_mode_ == EDIT_CANVAS) {
+
+                // canvas presets
+                ImGui::SameLine(0, IMGUI_SAME_LINE);
+                if (ImGui::Button(ICON_FA_BARS ICON_FA_SORT_DOWN ))
+                    ImGui::OpenPopup("canvas_presets");
+                if (ImGui::IsItemHovered())
+                    ImGuiToolkit::ToolTip("Layout");
+                if (ImGui::BeginPopup("canvas_presets", ImGuiWindowFlags_NoMove))  {
+
+                    ImGuiToolkit::PushFont(ImGuiToolkit::FONT_DEFAULT);
+                    // style grey
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.0f));  // 1
+                    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.14f, 0.14f, 0.14f, 0.9f));
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.15f, 0.15f, 0.15f, 0.5f));
+                    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.16f, 0.16f, 0.16f, 0.99f));
+                    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.85f, 0.85f, 0.85f, 0.86f));
+                    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.95f, 0.95f, 0.95f, 1.00f));
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.00f, 0.00f, 0.00f, 0.00f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.22f, 0.22f, 0.99f));
+
+                    // grid of canvases
+                    const float slider_width = 3.f * ImGui::GetTextLineHeightWithSpacing();
+                    ImGui::SetNextItemWidth(slider_width);
+                    ImGui::SliderInt("##Rows", &preset_rows_, 1, 4, "");
+                    ImGui::SameLine(0, IMGUI_SAME_LINE);
+                    ImGui::Text("%d row%s", preset_rows_, preset_rows_ > 1 ? "s" : "");
+                    ImGui::SetNextItemWidth(slider_width);
+                    ImGui::SliderInt("##Columns", &preset_columns_, 1, 4, "");
+                    ImGui::SameLine(0, IMGUI_SAME_LINE);
+                    ImGui::Text("%d column%s", preset_columns_, preset_columns_ > 1 ? "s" : "");
+
+                    // apply grid
+                    // ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.15f, 0.15f, 0.5f));
+                    if (ImGui::Button(ICON_FA_BORDER_ALL "  Apply", ImVec2(-1.f, 0.f))) {
+                        if (preset_rows_ == 1 && preset_columns_ == 1)
+                            // single canvas covering the whole output
+                            Canvas::manager().reset(true, false);
+                        else
+                            Canvas::manager().setLayout(preset_rows_, preset_columns_);
+                        // clear current canvas (it may have been deleted)
+                        setCurrentCanvas(nullptr);
+                        // select first canvas as current
+                        setCurrentCanvas(*Canvas::manager().begin());
+                        ImGui::CloseCurrentPopup();
+                    }
+                    // ImGui::PopStyleColor(1);
+
+                    ImGui::PopFont();
+                    ImGui::PopStyleColor(8);  // colors
+                    ImGui::EndPopup();
+                }
 
                 // - Remove canvas
                 ImGui::SameLine(0, IMGUI_SAME_LINE);
@@ -498,64 +555,24 @@ void GeometryView::draw()
                 else {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 0.5f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.f, 0.f, 0.f, 0.f));
-                    ImGui::Button(ICON_FA_MINUS );
+                    ImGui::Button(ICON_FA_PLUS );
                     ImGui::PopStyleColor(2);
                 }
 
-                // layout selection
+                // cancel changes to canvas (only if changed since entering canvas edition)
                 ImGui::SameLine(0, IMGUI_SAME_LINE);
-                if (ImGui::Button(ICON_FA_TH ICON_FA_SORT_DOWN ))
-                    ImGui::OpenPopup("combinations_popup");
-                if (ImGui::IsItemHovered())
-                    ImGuiToolkit::ToolTip("Layout");
-                if (ImGui::BeginPopup("combinations_popup", ImGuiWindowFlags_NoMove))  {
-
-                    ImGuiToolkit::PushFont(ImGuiToolkit::FONT_DEFAULT);
-                    if (Canvas::manager().size() == 1) {
-                        if (ImGui::Selectable(ICON_FA_EXPAND "   Fit whole output"))
-                            Canvas::manager().setLayout(1, 0);
-                    }
-                    else {
-                        // get grid combinations for current number of canvases
-                        int N = Canvas::manager().size();
-                        std::vector<std::pair<int, int>> combinations = BaseToolkit::getGridCombinations(N);
-                        std::vector<std::string> descriptions = BaseToolkit::getGridCombinationDescriptions(N);
-                        for (size_t i = 0; i < descriptions.size(); ++i) {
-                            std::ostringstream oss;
-                            oss << ICON_FA_TH << "   " << descriptions[i];
-                            if (ImGui::Selectable(oss.str().c_str())) {
-                                // // set combination
-                                Canvas::manager().setLayout(combinations[i].first,
-                                    combinations[i].second);
-                            }
-                        }
-                    }
-
-                    // reset option
-                    ImGui::Separator();
-                    if (ImGui::Selectable(ICON_FA_BACKSPACE "  Reset all")) {
-                        Canvas::manager().reset(true, false);
-                        // clear current canvas
-                        setCurrentCanvas(nullptr);
-                    }
-
-                    // TODO : add load and save canvas layout ?
-                    ImGui::PopFont();
-                    ImGui::EndPopup();
-                }
-
-                // cancel current canvas edition
-                ImGui::SameLine(0, IMGUI_SAME_LINE);
-                if (ImGui::Button(ICON_FA_TIMES_CIRCLE )) {
-                    // restore saved status
+                const bool unchanged = !canvasChanged();
+                ImGuiToolkit::PushDisabled(unchanged);
+                if (ImGui::Button(ICON_FA_UNDO )) {
+                    // restore status saved when entering canvas edition
                     Canvas::manager().load();
+                    snapshotCanvas();
                     // clear current canvas
                     setCurrentCanvas(nullptr);
-                    // switch back to source edition
-                    editor_mode_ = EDIT_SOURCES;
                 }
                 if (ImGui::IsItemHovered())
-                    ImGuiToolkit::ToolTip("Cancel");
+                    ImGuiToolkit::ToolTip("Cancel changes");
+                ImGuiToolkit::PopDisabled(unchanged);
             }
             // SOURCES EDIT OPTIONS
             else {
@@ -1749,6 +1766,34 @@ void GeometryView::updateSelectionOverlay(glm::vec4 color)
     }
 }
 
+
+// geometry of a canvas packed in a matrix: translation, scale, rotation, crop
+static glm::mat4 canvasGeometry(Source *c)
+{
+    const Group *g = c->group(View::GEOMETRY);
+    return glm::mat4(glm::vec4(g->translation_, 0.f),
+                     glm::vec4(g->scale_, 0.f),
+                     glm::vec4(g->rotation_, 0.f),
+                     g->crop_);
+}
+
+void GeometryView::snapshotCanvas()
+{
+    canvas_snapshot_.clear();
+    for (auto it = Canvas::manager().begin(); it != Canvas::manager().end(); ++it)
+        canvas_snapshot_.push_back(canvasGeometry(*it));
+}
+
+bool GeometryView::canvasChanged()
+{
+    if (canvas_snapshot_.size() != Canvas::manager().size())
+        return true;
+    auto snap = canvas_snapshot_.cbegin();
+    for (auto it = Canvas::manager().begin(); it != Canvas::manager().end(); ++it, ++snap)
+        if (canvasGeometry(*it) != *snap)
+            return true;
+    return false;
+}
 
 void GeometryView::setCurrentCanvas(Source *c)
 {
