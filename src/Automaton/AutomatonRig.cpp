@@ -771,6 +771,25 @@ void AutomatonRig::restart ()
         a->restart(b, phase_lock_);
 }
 
+void AutomatonRig::rewind ()
+{
+    std::lock_guard<std::mutex> lock(access_);
+    for (auto a : automatons_) {
+        a->rewind();
+        // the sources linked take the pose given at the start, and links start again from there
+        // NB: fields have no effect at the start of their cycle
+        PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
+        if (pa == nullptr || !pa->active())
+            continue;
+        for (auto &l : pa->links()) {
+            if (!l.active)
+                continue;
+            bake(pa, l);
+            l.anchor = pa->mover();
+        }
+    }
+}
+
 void AutomatonRig::setPhaseLock (bool on)
 {
     std::lock_guard<std::mutex> lock(access_);

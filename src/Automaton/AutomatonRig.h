@@ -104,6 +104,10 @@ public:
     void setPaused (bool on);
     // restart the cycle of all automatons (see Automaton::restart)
     void restart ();
+    // back to the start of all automatons, now (see Automaton::rewind), with the sources
+    // linked: their rest poses become the poses given by the links at the start
+    // (e.g. before disabling all: the sources go with the automatons to their start)
+    void rewind ();
     bool allPaused () const;
     bool anyPaused () const;
     inline double beats () const { return beats_; }

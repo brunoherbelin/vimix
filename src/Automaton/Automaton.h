@@ -92,7 +92,12 @@ public:
     // phase changes to start on that beat), or, if the phase is locked, at the next start
     // of the cycle (the phase is unchanged)
     // shot: play again from the start (at the next beat if synced, now otherwise)
+    // paused (or pausing): rewind, and stay paused
     void restart (double beats, bool phaselock);
+    // back to the start of the cycle (phase unchanged) or of the shot now (state updated
+    // immediately, even if not active, e.g. before disabling all): stay paused if paused (or pausing), otherwise
+    // play from the start when possible (as when resuming, see setPaused)
+    void rewind ();
     // loop, or play a shot synced to beat (starting at the next beat) or not (starting now)
     // NB: a shot is never aligned with the cycles of beats (the phase is not used)
     inline bool loop () const { return loop_; }

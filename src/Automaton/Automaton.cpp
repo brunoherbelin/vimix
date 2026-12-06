@@ -222,6 +222,11 @@ void Automaton::hold ()
 void Automaton::restart (double beats, bool phaselock)
 {
     stop_at_ = TIME_UNSET;
+    // stopped (or about to stop): back to the start and stay paused
+    if (paused_ || pausing_) {
+        rewind();
+        return;
+    }
     // one cycle: play again from the start, at the next beat if synced, now otherwise
     // (continues to play until then, see animate)
     if (!loop_) {
@@ -249,6 +254,31 @@ void Automaton::restart (double beats, bool phaselock)
     pausing_ = false;
     resuming_ = true;
     resume_at_ = start;
+}
+
+void Automaton::rewind ()
+{
+    stop_at_ = TIME_UNSET;
+    resume_at_ = TIME_UNSET;
+    replay_ = false;
+    shot_from_ = TIME_UNSET;
+    // looping: start of the cycle (or of the pattern), the phase is unchanged
+    if (loop_) {
+        const double r = repetition();
+        time_ = offset_ + r * std::floor((time_ - offset_) / r + 1e-6);
+    }
+    // one cycle: start of the shot
+    else
+        shot_ = 0.0;
+    // state at the start now (e.g. the mover of paths), also if not active
+    progress_ = 0.0;
+    motion();
+    // stopped (or about to stop): stay paused
+    if (paused_ || pausing_)
+        hold();
+    // playing: play from the start (when the cycle comes back to the start, or at the next beat)
+    else
+        resuming_ = true;
 }
 
 void Automaton::changeMode (bool loop, bool sync)

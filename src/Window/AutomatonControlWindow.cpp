@@ -112,7 +112,13 @@ void AutomatonControlWindow::Render ()
         if (ImGui::BeginMenu(IMGUI_TITLE_AUTOMATONS))
         {
             // global disable (temporary: automatons do not act on sources)
-            ImGui::MenuItem( ICON_FA_BAN "  Disable", nullptr, &Settings::application.automatons_disabled);
+            // all are back to their start first: out of the way, ready to play from the start when enabled
+            bool disabled = Settings::application.automatons_disabled;
+            if ( ImGui::MenuItem( ICON_FA_BAN "  Disable", nullptr, &disabled) ) {
+                if (disabled)
+                    rig->rewind();
+                Settings::application.automatons_disabled = disabled;
+            }
 
             ImGui::Separator();
             if ( ImGui::MenuItem( ICON_FA_PLAY "  Play all", nullptr, false, rig->anyPaused()) ) {
@@ -750,10 +756,11 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
         Action::manager().store(a->name() + ": Restart");
     }
     if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip(!a->loop() ? (a->sync() ? "Restart\nPlay from the start at the next beat"
-                                                      : "Restart\nPlay from the start now")
-                                         : rig->phaseLock() ? "Restart\nBack to start, play at the next start of cycle (phase locked)"
-                                                            : "Restart\nStart cycle at the next beat");
+        ImGuiToolkit::ToolTip(a->paused() || a->pausing() ? "Restart\nBack to start and stay paused"
+                              : !a->loop() ? (a->sync() ? "Restart\nPlay from the start at the next beat"
+                                                        : "Restart\nPlay from the start now")
+                              : rig->phaseLock() ? "Restart\nBack to start, play at the next start of cycle (phase locked)"
+                                                 : "Restart\nStart cycle at the next beat");
 
     // play / pause toggle: the action applies to the state requested (stopped, or about to stop),
     // but the icon shows the state of the motion (it changes when the action pending is effective)
