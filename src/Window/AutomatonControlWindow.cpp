@@ -277,13 +277,15 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             break;
         const double in_bar = t - quantum * std::floor(t / quantum);
         const bool bar = in_bar < 0.5;
-        dl->AddLine(ImVec2(x, origin.y + header_h * 0.8f), ImVec2(x, bottom), bar ? col_bar : col_grid);
+        dl->AddLine(ImVec2(x, origin.y + header_h * 0.5f), ImVec2(x, bottom), bar ? col_bar : col_grid);
         if (k < int(std::ceil(span))) {
             char txt[16];
             snprintf(txt, 16, "%d", int(std::round(in_bar)) + 1);
             // last beat of the phase (quantum of the timer) fully opaque, to show its length
             const bool last = int(std::round(in_bar)) + 1 == int(std::round(quantum));
-            dl->AddText(ImVec2(x + 3.f, origin.y), last ? ImGui::GetColorU32(ImGuiCol_Text) : bar ? col_bar : col_text, txt);
+            // centered in the beat (in its visible part, if the last beat is cut by the timeline)
+            const float xc = 0.5f * (x + std::min(X(t + 1.0), x1)) - 0.5f * ImGui::CalcTextSize(txt).x;
+            dl->AddText(ImVec2(xc, origin.y), last ? ImGui::GetColorU32(ImGuiCol_Text) : bar ? col_bar : col_text, txt);
         }
     }
 
@@ -429,7 +431,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             // edit name button, right aligned on the selectable of the selected automaton
             if (selected) {
                 ImGui::SetItemAllowOverlap();
-                ImGui::SetCursorScreenPos(ImVec2(xc + w_label - 0.3f * ImGui::GetFrameHeight(), yc - 0.3f * ImGui::GetFrameHeight()));
+                ImGui::SetCursorScreenPos(ImVec2(xc + w_label - 0.5f * ImGui::GetFrameHeight(), yc - 0.5f * ImGui::GetFrameHeight()));
                 if (ImGuiToolkit::IconButton(ICON_FA_I_CURSOR, "Rename")) {
                     name_editing_ = a->id();
                     name_focus_ = true;
@@ -524,10 +526,10 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
             // filled rect on the active mode
             const float ym = y + 0.5f * row_h;
             dl->AddRectFilled(ImVec2(xb, drag_mode == 0 ? y + 2.f : ym), ImVec2(xb + period_w, drag_mode == 0 ? ym : y + row_h - 2.f),
-                              ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+                              ImGui::GetColorU32(ImGuiCol_FrameBg), 0);
             // (no phase for single shot)
             ImGuiToolkit::PushDisabled(once);
-            ImGui::SetCursorScreenPos(ImVec2(xb, y + 1.f));
+            ImGui::SetCursorScreenPos(ImVec2(xb, y));
             if (ImGuiToolkit::IconButton(ICON_VI_PHASE_SHIFT, "Phase shift\nDrag timeline to shift cycle in time"))
                 drag_mode_ = 0;
             ImGui::SetCursorScreenPos(ImVec2(xb, ym));
@@ -535,7 +537,7 @@ void AutomatonControlWindow::RenderTimelines (AutomatonRig *rig)
                 drag_mode_ = 1;
 
             // reset phase shift (no background)
-            ImGui::SetCursorScreenPos(ImVec2(xs, y + 1.f));
+            ImGui::SetCursorScreenPos(ImVec2(xs, y));
             if (ImGuiToolkit::IconButton(ICON_VI_PHASE_RESET, "Reset phase shift") && a->offset() != 0.0) {
                 a->setOffset(0.0);
                 Action::manager().store(a->name() + ": Phase");
@@ -849,14 +851,14 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     // sync to beat (one cycle only, looping is always synced)
     if (!a->loop()) {
         static std::vector< std::pair<int, int> > icons_sync = { {ICON_VI_SYNC_NONE}, {ICON_VI_SYNC_BEAT} };
-        static std::vector< std::string > tooltips_sync = { "Single shot\nPlay and restart now, on its own clock (not aligned with beats)",
+        static std::vector< std::string > tooltips_sync = { "A-Sync\nPlay and restart now (not aligned with beats)",
                                                             "Sync to beat\nPlay and restart at the next beat" };
         int current_sync = a->sync() ? 1 : 0;
         if (ImGuiToolkit::IconMultistate(icons_sync, &current_sync, tooltips_sync)) {
             rig->lock();
             a->setSync(current_sync > 0);
             rig->unlock();
-            Action::manager().store(a->name() + (a->sync() ? ": Sync to beat" : ": Single shot"));
+            Action::manager().store(a->name() + (a->sync() ? ": Sync to beat" : ": A-Sync"));
         }
         ImGui::SameLine(0, h_space);
     }
@@ -935,11 +937,12 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     ImGui::SetCursorScreenPos(ImVec2(x_right - bar_height, ImGui::GetCursorScreenPos().y));
     const bool del = ImGui::Button(ICON_FA_TRASH);
     if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip("Delete automaton");
+        ImGuiToolkit::ToolTip("Delete");
 
     ImGui::PopStyleColor(5);
 
-    // pattern of cycles
+    // pattern of cycles, above the bar and right aligned
+    ImGui::SetNextWindowPos(top + ImVec2(bar_width, 0.f), ImGuiCond_Always, ImVec2(1.f, 1.f));
     if (ImGui::BeginPopup("##AutomatonPattern")) {
         DrawPattern(rig, a);
         ImGui::EndPopup();
@@ -962,22 +965,7 @@ void AutomatonControlWindow::DrawPattern (AutomatonRig *rig, Automaton *a)
     std::vector<bool> steps = a->pattern();
     if (steps.empty())
         steps.assign(1, true);
-    const float width = float(Automaton::MAX_PATTERN) * ImGui::GetTextLineHeightWithSpacing();
-
-    // number of cycles in the pattern (new cycles holding)
-    int n = int(steps.size());
-    ImGui::SetNextItemWidth(width);
-    if (ImGui::SliderInt("##PatternCycles", &n, 1, int(Automaton::MAX_PATTERN), "")) {
-        steps.resize(size_t(n), false);
-        // (at least one cycle played)
-        if (std::find(steps.begin(), steps.end(), true) == steps.end())
-            steps.front() = true;
-        rig->lock();
-        a->setPattern(steps);
-        rig->unlock();
-    }
-    if (ImGui::IsItemDeactivatedAfterEdit())
-        Action::manager().store(a->name() + ": Pattern");
+    const float width = float(Automaton::MAX_PATTERN) * ImGui::GetFrameHeight();
 
     // cycles played or holding (the last cycle played cannot hold)
     static const char *tooltips[2] = { "Hold", "Play" };
@@ -999,4 +987,22 @@ void AutomatonControlWindow::DrawPattern (AutomatonRig *rig, Automaton *a)
         if (k + 1 < steps.size())
             ImGui::SameLine(0, 0);
     }
+
+    // number of cycles in the pattern (new cycles holding)
+    int n = int(steps.size());
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.5f * ImGui::GetFrameHeight());
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 0.5f * ImGui::GetFrameHeight());
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::SliderInt("##PatternCycles", &n, 1, int(Automaton::MAX_PATTERN), "")) {
+        steps.resize(size_t(n), false);
+        // (at least one cycle played)
+        if (std::find(steps.begin(), steps.end(), true) == steps.end())
+            steps.front() = true;
+        rig->lock();
+        a->setPattern(steps);
+        rig->unlock();
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        Action::manager().store(a->name() + ": Pattern");
+    ImGui::PopStyleVar(2);
 }

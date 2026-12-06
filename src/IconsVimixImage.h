@@ -308,8 +308,8 @@
 #define ICON_VI_PHASE_SCALE      11, 17
 #define ICON_VI_PHASE_SHIFT      12, 17
 #define ICON_VI_PHASE_RESET      17,  9
-#define ICON_VI_PHASE_UNLOCKED   13,  17
-#define ICON_VI_PHASE_LOCKED     14,  17
+#define ICON_VI_PHASE_UNLOCKED   15,  0
+#define ICON_VI_PHASE_LOCKED     14,  0
 #define ICON_VI_PATTERN_MOTION   10, 11
 #define ICON_VI_PATTERN_HOLD      7, 11
 
