@@ -1558,7 +1558,16 @@ bool AutomatonRig::pickTarget (View *view, glm::vec2 screen, uint viewspace, Aut
     PickingVisitor pv( Rendering::manager().unProject(screen) );
     view->scene.accept(pv);
 
-    for (auto it = pv.rbegin(); it != pv.rend(); ++it) {
+    // the current source (selected by the user) has priority, then the sources by
+    // depth, from the top (to link a source below others: select it first)
+    std::vector< std::pair<Node *, glm::vec2> > picked(pv.rbegin(), pv.rend());
+    Source *current = Mixer::manager().currentSource();
+    if (current)
+        std::stable_partition(picked.begin(), picked.end(), [current](const std::pair<Node *, glm::vec2> &p) {
+            return Mixer::manager().findSource(p.first) == current;
+        });
+
+    for (auto it = picked.begin(); it != picked.end(); ++it) {
         Source *s = Mixer::manager().findSource(it->first);
         if (s == nullptr || (m != View::MIXING && !s->hasImage()) || s->viewSpace() != viewspace)
             continue;
