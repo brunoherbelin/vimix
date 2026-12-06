@@ -761,7 +761,7 @@ void Flag::update(Source *s, float dt)
 
         // can operate on flags if there are some
         int num = ms->mediaplayer()->timeline()->numFlags();
-        if (num > 1) {
+        if (num > 0) {
 
             // default flag index is -1 to mean next flag
             if (flag_index_ < 0) {

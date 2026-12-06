@@ -312,6 +312,9 @@
 #define ICON_VI_PHASE_LOCKED     14,  0
 #define ICON_VI_PATTERN_MOTION   10, 11
 #define ICON_VI_PATTERN_HOLD      7, 11
+#define ICON_VI_PATTERN           6,  8
+#define ICON_VI_PUSH             13, 17
+#define ICON_VI_PULL             14, 17
 
 // Layouts
 #define ICON_VI_LAYOUT_1        15, 17

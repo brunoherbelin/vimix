@@ -1559,12 +1559,12 @@ void SourceControlWindow::RenderSelection(size_t i)
 
     ImGui::SameLine();
     ImGui::SetCursorPosX(rendersize.x - buttons_height_ / 1.3f);
-    if (ImGui::Button(ICON_FA_TIMES_CIRCLE)) {
+    if (ImGui::Button(ICON_FA_TRASH)) {
         resetActiveSelection();
         Mixer::manager().session()->deleteBatch(i);
     }
     if (ImGui::IsItemHovered())
-        ImGuiToolkit::ToolTip("Delete batch");
+        ImGuiToolkit::ToolTip("Delete");
 
     ImGui::PopStyleColor(4);
 }

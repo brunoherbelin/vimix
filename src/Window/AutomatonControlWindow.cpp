@@ -856,13 +856,13 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     }
     // invert the effect of fields (pull instead of push)
     else {
+        static const char *tooltips_invert[2] = { "Push\nPush sources away", "Pull\nPull sources inside" };
         bool inverted = a->reverse();
-        if (ImGuiToolkit::IconToggle(ICON_FA_THEATER_MASKS, &inverted,
-                                     "Invert\nPull sources inside instead of pushing them away")) {
+        if (ImGuiToolkit::IconToggle(ICON_VI_PUSH, ICON_VI_PULL, &inverted, tooltips_invert)) {
             rig->lock();
             a->setReverse(inverted);
             rig->unlock();
-            Action::manager().store(a->name() + (inverted ? ": Invert" : ": Not invert"));
+            Action::manager().store(a->name() + (inverted ? ": Pull" : ": Push"));
         }
         ImGui::SameLine(0, h_space);
     }
@@ -883,7 +883,7 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
     }
     // pattern of cycles (looping only; popup drawn with the default style, below)
     else {
-        if (ImGuiToolkit::IconButton(ICON_FA_ELLIPSIS_H, "Pattern\nCycles played or holding in the loop"))
+        if (ImGuiToolkit::IconButton(ICON_VI_PATTERN, "Pattern\nCycles played or holding in the loop"))
             ImGui::OpenPopup("##AutomatonPattern");
         ImGui::SameLine(0, h_space);
     }
