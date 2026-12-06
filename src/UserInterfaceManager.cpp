@@ -82,6 +82,7 @@
 #include "Source/SessionSource.h"
 #include "MousePointer.h"
 #include "Playlist.h"
+#include "MediaPreviews.h"
 #include "FrameGrabbing.h"
 #include "Canvas.h"
 #include "Annotations.h"
@@ -214,6 +215,9 @@ bool UserInterface::Init(int font_size)
         if ( !SystemToolkit::create_directory(playlists_path) )
             playlists_path = SystemToolkit::home_path();
     }
+
+    // previews of media files
+    MediaPreviews::manager().init();
 
     // init dialogs
     sessionopendialog   = new DialogToolkit::OpenFileDialog("Open",
@@ -1445,6 +1449,9 @@ void UserInterface::Terminate()
 {
     // save favorites
     favorites.save();
+
+    // stop and save previews of media files
+    MediaPreviews::manager().terminate();
 
     // restore windows position for saving
     WorkspaceWindow::restoreWorkspace(true);

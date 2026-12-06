@@ -63,6 +63,61 @@ using namespace tinyxml2;
 #include "Source/DraftSource.h"
 #include "SessionCreator.h"
 
+// node holding the Image of the thumbnail in a session document:
+// the user defined thumbnail if any, otherwise the default saved thumbnail in session
+static const XMLElement *thumbnailNode(const XMLDocument &doc, bool *user_thumbnail = nullptr)
+{
+    const XMLElement *session = doc.FirstChildElement("Session");
+    if (session == nullptr)
+        return nullptr;
+
+    const XMLElement *thumbnailelement = session->FirstChildElement("Thumbnail");
+    if (user_thumbnail)
+        *user_thumbnail = thumbnailelement != nullptr;
+
+    return thumbnailelement ? thumbnailelement : session;
+}
+
+// jpeg data of the Image stored in xml node (buffer to be freed by caller)
+// and theoretical size of the image (if w and h are given)
+static FrameBufferImage::jpegBuffer XMLToJpeg(const XMLElement *xml, int *w = nullptr, int *h = nullptr)
+{
+    FrameBufferImage::jpegBuffer jpgimg;
+
+    if (xml != nullptr){
+        // if there is an Image stored
+        const XMLElement* imageNode = xml->FirstChildElement("Image");
+        if (imageNode) {
+            // get theoretical image size
+            if (w)
+                imageNode->QueryIntAttribute("width", w);
+            if (h)
+                imageNode->QueryIntAttribute("height", h);
+            // if there is an internal array of data
+            const XMLElement* array = imageNode->FirstChildElement("array");
+            if (array) {
+                // get the size of the array
+                uint len = 0;
+                array->QueryUnsignedAttribute("len", &len);
+                // ok, we got a size of data to load
+                if (len>0) {
+                    // allocate jpeg buffer
+                    jpgimg.buffer = (unsigned char*) malloc(len);
+                    jpgimg.len = len;
+                    // actual decoding of array
+                    if ( !XMLElementDecodeArray(array, jpgimg.buffer, jpgimg.len) ) {
+                        free(jpgimg.buffer);
+                        jpgimg.buffer = nullptr;
+                        jpgimg.len = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    return jpgimg;
+}
+
 SessionInformation SessionCreator::info(const std::string& filename, bool with_thumbnail)
 {
     SessionInformation ret;
@@ -100,18 +155,32 @@ SessionInformation SessionCreator::info(const std::string& filename, bool with_t
                 }
             }
             if (with_thumbnail) {
-                const XMLElement *session = doc.FirstChildElement("Session");
-                if (session != nullptr ) {
-                    const XMLElement *thumbnailelement = session->FirstChildElement("Thumbnail");
-                    // if there is a user defined thumbnail, get it
-                    if (thumbnailelement) {
-                        ret.thumbnail = XMLToImage(thumbnailelement);
-                        ret.user_thumbnail_ = true;
-                    }
-                    // otherwise get the default saved thumbnail in session
-                    else
-                        ret.thumbnail = XMLToImage(session);
-                }
+                const XMLElement *thumbnailelement = thumbnailNode(doc, &ret.user_thumbnail_);
+                if (thumbnailelement)
+                    ret.thumbnail = XMLToImage(thumbnailelement);
+            }
+        }
+    }
+
+    return ret;
+}
+
+std::vector<unsigned char> SessionCreator::thumbnailJpeg(const std::string& filename)
+{
+    std::vector<unsigned char> ret;
+
+    // if the file exists
+    if (SystemToolkit::file_exists(filename)) {
+        // try to load the file
+        XMLDocument doc;
+        XMLError eResult = doc.LoadFile(filename.c_str());
+        // silently ignore on error
+        if ( !XMLResultError(eResult, false)) {
+            // get the jpeg data of the thumbnail, without decoding it
+            FrameBufferImage::jpegBuffer jpgimg = XMLToJpeg( thumbnailNode(doc) );
+            if (jpgimg.buffer != nullptr) {
+                ret.assign(jpgimg.buffer, jpgimg.buffer + jpgimg.len);
+                free(jpgimg.buffer);
             }
         }
     }
@@ -1033,40 +1102,19 @@ FrameBufferImage *SessionLoader::XMLToImage(const XMLElement *xml)
 {
     FrameBufferImage *i = nullptr;
 
-    if (xml != nullptr){
-        // if there is an Image mask stored
-        const XMLElement* imageNode = xml->FirstChildElement("Image");
-        if (imageNode) {
-            // get theoretical image size
-            int w = 0, h = 0;
-            imageNode->QueryIntAttribute("width", &w);
-            imageNode->QueryIntAttribute("height", &h);
-            // if there is an internal array of data
-            const XMLElement* array = imageNode->FirstChildElement("array");
-            if (array) {
-                // create a temporary jpeg with size of the array
-                FrameBufferImage::jpegBuffer jpgimg;
-                array->QueryUnsignedAttribute("len", &jpgimg.len);
-                // ok, we got a size of data to load
-                if (jpgimg.len>0) {
-                    // allocate jpeg buffer
-                    jpgimg.buffer = (unsigned char*) malloc(jpgimg.len);
-                    // actual decoding of array
-                    if (XMLElementDecodeArray(array, jpgimg.buffer, jpgimg.len) ) {
-                        // create and set the image from jpeg
-                        i = new FrameBufferImage(jpgimg);
-                        // failed if wrong size
-                        if ( (w>0 && h>0) && (i->width != w || i->height != h) ) {
-                            delete i;
-                            i = nullptr;
-                        }
-                    }
-                    // free temporary buffer
-                    if (jpgimg.buffer)
-                        free(jpgimg.buffer);
-                }
-            }
+    // get the jpeg data and theoretical size of the Image stored
+    int w = 0, h = 0;
+    FrameBufferImage::jpegBuffer jpgimg = XMLToJpeg(xml, &w, &h);
+    if (jpgimg.buffer != nullptr) {
+        // create and set the image from jpeg
+        i = new FrameBufferImage(jpgimg);
+        // failed if wrong size
+        if ( (w>0 && h>0) && (i->width != w || i->height != h) ) {
+            delete i;
+            i = nullptr;
         }
+        // free temporary buffer
+        free(jpgimg.buffer);
     }
 
     return i;

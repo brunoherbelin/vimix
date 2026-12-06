@@ -40,6 +40,7 @@
 #include "GstToolkit.h"
 #include "BaseToolkit.h"
 #include "SystemToolkit.h"
+#include "IconsVimixImage.h"
 
 #include "ImGuiToolkit.h"
 #if defined(__clang__)
@@ -255,8 +256,8 @@ bool ImGuiToolkit::ButtonSwitch(const char* label, bool* toggle, const char* too
 
 
 
-// draw icon (i, j) of the image of icons at given screen position, with given color
-static void _drawIconColor(ImVec2 screenpos, int i, int j, const ImVec4 &tint_color, ImGuiWindow* window = nullptr)
+// draw icon (i, j) of the image of icons in the given screen rectangle, with given color
+static void _drawIconRect(const ImRect &bb, int i, int j, const ImVec4 &tint_color, ImGuiWindow* window = nullptr)
 {
     // icons.dds is a 20 x 20 grid of icons
     if (textureicons == 0)
@@ -268,9 +269,14 @@ static void _drawIconColor(ImVec2 screenpos, int i, int j, const ImVec4 &tint_co
     ImVec2 uv0( static_cast<float>(i) * 0.05, static_cast<float>(j) * 0.05 );
     ImVec2 uv1( uv0.x + 0.05, uv0.y + 0.05 );
 
-    ImVec2 pos = screenpos;
-    ImRect bb(pos, pos + ImVec2(ImGui::GetTextLineHeightWithSpacing(), ImGui::GetTextLineHeightWithSpacing()));
     window->DrawList->AddImage((void*)(intptr_t)textureicons, bb.Min, bb.Max, uv0, uv1, ImGui::GetColorU32(tint_color) );
+}
+
+// draw icon (i, j) of the image of icons at given screen position, with given color
+static void _drawIconColor(ImVec2 screenpos, int i, int j, const ImVec4 &tint_color, ImGuiWindow* window = nullptr)
+{
+    const float size = ImGui::GetTextLineHeightWithSpacing();
+    _drawIconRect(ImRect(screenpos, screenpos + ImVec2(size, size)), i, j, tint_color, window);
 }
 
 void _drawIcon(ImVec2 screenpos, int i, int j, bool enabled,  ImGuiWindow* window )
@@ -775,6 +781,173 @@ bool ImGuiToolkit::SelectableIcon(int i, int j, const char* label, bool selected
             ImGui::GetColorU32(ImGuiCol_Text), dir, 0.6f);
     }
 
+    ImGui::PopID();
+
+    return ret;
+}
+
+// icon representing the type of a file (from its extension)
+static std::pair<int, int> _fileTypeIcon(const std::string &filename)
+{
+    static const std::vector<std::string> audio_patterns = AUDIO_FILES_PATTERN;
+    static const std::vector<std::string> media_patterns = MEDIA_FILES_PATTERN;
+    // test extension of filename against patterns of type "*.ext"
+    auto match = [&filename](const std::vector<std::string> &patterns) {
+        return std::any_of(patterns.begin(), patterns.end(), [&filename](const std::string &p) {
+            return SystemToolkit::has_extension(filename, p.substr(2));
+        });
+    };
+
+    if (SystemToolkit::has_extension(filename, VIMIX_FILE_EXT))
+        return { ICON_VI_SOURCE_SESSION };
+    if (SystemToolkit::is_image_file(filename))
+        return { ICON_VI_SOURCE_IMAGE };
+    if (match(audio_patterns))
+        return { ICON_VI_SOURCE_AUDIO };
+    if (match(media_patterns))
+        return { ICON_VI_SOURCE_VIDEO };
+
+    return { ICON_VI_SOURCE };
+}
+
+bool ImGuiToolkit::FileSelector(const char *id, const std::list<std::string> &files, std::string *selected,
+                                const ImVec2 &size, FileSelectorMode mode, FilePreviewCallback preview,
+                                bool *activated)
+{
+    bool ret = false;
+    if (activated)
+        *activated = false;
+
+    ImGuiContext& g = *GImGui;
+    const ImGuiStyle &style = g.Style;
+    const bool list = mode == FILESELECTOR_LIST;
+
+    // random access to the list of files
+    std::vector<const std::string *> items;
+    items.reserve(files.size());
+    for (const std::string &f : files)
+        items.push_back(&f);
+
+    // layout in rows of items:
+    // - grid modes: 3 or 2 columns of tiles with an image (4:3)
+    // - list mode: one column of items with an image (4:3) on the left of the filename
+    const float frame_width = size.x > 0.f ? size.x : ImGui::GetContentRegionAvail().x + size.x;
+    int columns = 1;
+    int rows = 0;
+    ImVec2 tile;
+    auto layout = [&](float inner_width) {
+        if (list) {
+            columns = 1;
+            tile.x = inner_width;
+            tile.y = IM_FLOOR( 1.5f * ImGui::GetTextLineHeightWithSpacing() );
+        }
+        else {
+            columns = mode == FILESELECTOR_GRID_LARGE ? 2 : 3;
+            tile.x = IM_FLOOR( (inner_width - (columns - 1) * style.ItemSpacing.x) / columns );
+            tile.y = IM_FLOOR( tile.x * 0.75f );
+        }
+        rows = ((int) items.size() + columns - 1) / columns;
+    };
+    // (the clipper ends the content after the spacing of the last row)
+    auto content_height = [&]() {
+        return rows * (tile.y + style.ItemSpacing.y) + 2.f * style.FramePadding.y;
+    };
+    const float inner_width = frame_width - 2.f * style.FramePadding.x;
+    layout(inner_width);
+    // leave room for the scrollbar if content is higher than the maximum height
+    if (content_height() > size.y)
+        layout(inner_width - style.ScrollbarSize);
+    const float row_height = tile.y + style.ItemSpacing.y;
+    // frame fits its content, between one row and maximum height
+    const float min_height = row_height + 2.f * style.FramePadding.y;
+    const float frame_height = CLAMP(content_height(), min_height, MAXI(size.y, min_height));
+
+    // (different frame for each mode, each with its scrolling)
+    ImGui::PushID(mode);
+    ImGui::BeginChildFrame(ImGui::GetID(id), ImVec2(frame_width, frame_height));
+
+    // scroll to the selected file if it was changed from outside
+    ImGuiStorage *storage = ImGui::GetStateStorage();
+    const ImGuiID selected_key = ImGui::GetID("##FileSelectorSelected");
+    const int selected_hash = (int) ImHashStr(selected->c_str());
+    if (storage->GetInt(selected_key, 0) != selected_hash) {
+        storage->SetInt(selected_key, selected_hash);
+        auto it = std::find_if(items.begin(), items.end(), [selected](const std::string *f) { return *f == *selected; });
+        if (it != items.end()) {
+            const float y = (float) ((it - items.begin()) / columns) * row_height;
+            if (y < ImGui::GetScrollY() || y + tile.y > ImGui::GetScrollY() + ImGui::GetWindowHeight() - 2.f * style.FramePadding.y)
+                ImGui::SetScrollY(y);
+        }
+    }
+
+    ImDrawList *draw_list = ImGui::GetWindowDrawList();
+    const float pad = IM_FLOOR(style.FramePadding.x * 0.5f);
+
+    // only visible rows
+    ImGuiListClipper clipper(rows, row_height);
+    while (clipper.Step()) {
+        for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
+            for (int c = 0; c < columns; ++c) {
+                const size_t index = r * columns + c;
+                if (index >= items.size())
+                    break;
+                const std::string &file = *items[index];
+                if (c > 0)
+                    ImGui::SameLine(0, style.ItemSpacing.x);
+
+                // tile item
+                ImGui::PushID(file.c_str());
+                const ImVec2 pos = ImGui::GetCursorScreenPos();
+                if (ImGui::Selectable("##FileSelectorTile", selected->compare(file) == 0,
+                                      ImGuiSelectableFlags_AllowDoubleClick, tile)) {
+                    *selected = file;
+                    storage->SetInt(selected_key, (int) ImHashStr(selected->c_str()));
+                    ret = true;
+                    if (activated && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                        *activated = true;
+                }
+                // tooltip with full filename after a while
+                if (ImGui::IsItemHovered() && g.HoveredIdTimer > 0.5f)
+                    ImGuiToolkit::ToolTip(BaseToolkit::transliterate(file).c_str());
+                ImGui::PopID();
+
+                // area of preview image (4:3, on the left in list mode)
+                const float image_height = tile.y - 2.f * pad;
+                const float image_width = list ? IM_FLOOR(image_height * 4.f / 3.f) : tile.x - 2.f * pad;
+                const ImRect image(pos + ImVec2(pad, pad), pos + ImVec2(pad + image_width, pad + image_height));
+                unsigned int texture = 0;
+                ImVec2 uv0, uv1;
+                float aspect = 1.f;
+                // preview image fitting in area, centered
+                if (preview && preview(file, &texture, &uv0, &uv1, &aspect) && aspect > 0.f) {
+                    ImVec2 fit(image_width, image_width / aspect);
+                    if (fit.y > image_height)
+                        fit = ImVec2(image_height * aspect, image_height);
+                    const ImVec2 fit_pos = ImFloor(image.GetCenter() - fit * 0.5f);
+                    draw_list->AddImage((void*)(intptr_t)texture, fit_pos, fit_pos + ImFloor(fit), uv0, uv1);
+                }
+                // or icon of the type of file
+                else {
+                    const float icon_height = IM_FLOOR(image_height * (list ? 1.f : 0.5f));
+                    const ImVec2 icon_pos = ImFloor(image.GetCenter() - ImVec2(icon_height, icon_height) * 0.5f);
+                    const std::pair<int, int> icon = _fileTypeIcon(file);
+                    _drawIconRect(ImRect(icon_pos, icon_pos + ImVec2(icon_height, icon_height)),
+                                  icon.first, icon.second, style.Colors[ImGuiCol_TextDisabled]);
+                }
+
+                // filename on the right of the image in list mode
+                if (list) {
+                    const float label_x = image.Max.x + style.ItemInnerSpacing.x;
+                    const std::string label = truncatedText(SystemToolkit::filename(BaseToolkit::transliterate(file)),
+                                                            pos.x + tile.x - pad - label_x);
+                    draw_list->AddText(ImVec2(label_x, IM_FLOOR(pos.y + (tile.y - g.FontSize) * 0.5f)),
+                                       ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+                }
+            }
+        }
+    }
+
+    ImGui::EndChildFrame();
     ImGui::PopID();
 
     return ret;

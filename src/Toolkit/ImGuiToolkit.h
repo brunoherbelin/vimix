@@ -22,6 +22,8 @@
 #include <glib.h>
 #include <string>
 #include <vector>
+#include <list>
+#include <functional>
 
 #include "imgui.h"
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
@@ -76,6 +78,22 @@ namespace ImGuiToolkit
     int  BeginWindowGroup();
     void EndWindowGroup(int group);
     bool TextButton    (const char* text, const char *tooltip = nullptr, const char *shortcut = nullptr);
+
+    // selector of files with their preview, in a grid of images in 3 or 2 columns (filename in tooltip),
+    // or in a list of filenames with a small image on the left.
+    // The texture, texture coordinates and aspect ratio of a preview are given by the preview callback
+    // (returns false if not available: an icon of the type of file is shown).
+    // size.y is the maximum height. Returns true when a file is clicked (selected is updated),
+    // and activated is set to true on double clic
+    typedef enum {
+        FILESELECTOR_GRID = 0,
+        FILESELECTOR_GRID_LARGE,
+        FILESELECTOR_LIST
+    } FileSelectorMode;
+    typedef std::function<bool(const std::string &, unsigned int *, ImVec2 *, ImVec2 *, float *)> FilePreviewCallback;
+    bool FileSelector (const char *id, const std::list<std::string> &files, std::string *selected,
+                       const ImVec2 &size, FileSelectorMode mode, FilePreviewCallback preview,
+                       bool *activated = nullptr);
 
     // tooltip and mouse over help
     void setToolTipsEnabled (bool on);

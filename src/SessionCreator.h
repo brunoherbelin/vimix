@@ -3,6 +3,7 @@
 
 #include <string>
 #include <list>
+#include <vector>
 #include <map>
 #include <chrono>
 #include <tinyxml2.h>
@@ -170,6 +171,8 @@ public:
     void load(const std::string& filename);
 
     static SessionInformation info(const std::string& filename, bool with_thumbnail = true);
+    // jpeg data of the thumbnail of a session file (empty if none)
+    static std::vector<unsigned char> thumbnailJpeg(const std::string& filename);
 };
 
 #endif // SESSIONCREATOR_H

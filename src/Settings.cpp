@@ -308,6 +308,7 @@ void Settings::terminate(uint64_t runtime, const std::string &filename)
     SourceConfNode->SetAttribute("capture_format", application.source.capture_format);
     SourceConfNode->SetAttribute("capture_path", application.source.capture_path.c_str());
     SourceConfNode->SetAttribute("inspector_zoom", application.source.inspector_zoom);
+    SourceConfNode->SetAttribute("media_view", application.source.media_view);
     pRoot->InsertEndChild(SourceConfNode);
 
     // Brush
@@ -761,6 +762,7 @@ void Settings::init(const std::string &filename)
         XMLElement * sourceconfnode = pRoot->FirstChildElement("Source");
         if (sourceconfnode != nullptr) {
             sourceconfnode->QueryIntAttribute("new_type", &application.source.new_type);
+            sourceconfnode->QueryIntAttribute("media_view", &application.source.media_view);
             sourceconfnode->QueryIntAttribute("ratio", &application.source.ratio);
             sourceconfnode->QueryIntAttribute("res", &application.source.res);
 

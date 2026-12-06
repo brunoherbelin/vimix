@@ -53,6 +53,7 @@
 #include "Navigator.h"
 #include "NavigatorCodec.h"
 #include "imgui.h"
+#include "MediaPreviews.h"
 #include "NewSourcePanel.h"
 
 // patterns of media files accepted to create a source from file
@@ -241,6 +242,7 @@ void NewSourcePanel::Render(Navigator *navigator, const ImVec2 &iconsize)
 
             // combo to offer lists
             ImGui::Spacing();
+            const ImVec2 pos_combo = ImGui::GetCursorPos();
             ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
             if (ImGui::BeginCombo("##SelectionNewMedia", BaseToolkit::truncated(Settings::application.recentImportFolders.path, 23).c_str() ))
             {
@@ -266,6 +268,16 @@ void NewSourcePanel::Render(Navigator *navigator, const ImVec2 &iconsize)
                 }
                 ImGui::EndCombo();
             }
+
+            // cycle view mode of the list, on the right of the combo
+            static const char *media_view_icons[3] = { ICON_FA_TH, ICON_FA_TH_LARGE, ICON_FA_TH_LIST };
+            static const char *media_view_tooltips[3] = { "Small icons", "Large icons", "List" };
+            const ImVec2 pos_after_combo = ImGui::GetCursorPos();
+            ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_combo.y) );
+            int media_view = CLAMP(Settings::application.source.media_view, 0, 2);
+            if (ImGuiToolkit::IconButton( media_view_icons[media_view], media_view_tooltips[media_view]) )
+                Settings::application.source.media_view = (media_view + 1) % 3;
+            ImGui::SetCursorPos(pos_after_combo);
 
             // return from thread for folder openning
             if (folderimportdialog.closed() && !folderimportdialog.path().empty()) {
@@ -317,77 +329,49 @@ void NewSourcePanel::Render(Navigator *navigator, const ImVec2 &iconsize)
 
             // different labels for each mode
             static const char *listboxname[3] = { "##NewSourceMediaRecent", "##NewSourceMediaRecording", "##NewSourceMediafolder"};
-            // compute maximum number of items to display in listbox according to available height
-            int max_items = (int) ((height_ - pos_top.y - 12.f * ImGui::GetFrameHeightWithSpacing() ) / ImGui::GetTextLineHeight());
-            max_items = CLAMP(max_items, 6, 25);
-            // display the import-list and detect if one was selected
-            ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
-            if (ImGui::ListBoxHeader(listboxname[new_media_mode], sourceMediaFiles.size(), CLAMP(sourceMediaFiles.size(), 4, max_items)) ) {
-                static int tooltip = 0;
-                static std::string filenametooltip;
-                float width = ImGui::GetContentRegionAvail().x;
-                // loop over list of files
-                for(auto it = sourceMediaFiles.begin(); it != sourceMediaFiles.end(); ++it) {
-                    // build displayed file name
-                    std::string filename = BaseToolkit::transliterate(*it);
-                    // std::string label = BaseToolkit::truncated(SystemToolkit::filename(filename), 23);
-                    std::string label = ImGuiToolkit::truncatedText(SystemToolkit::filename(filename), width);
-                    // add selectable item to ListBox; open if clickec
-                    if (ImGui::Selectable( label.c_str(), sourceMediaFileCurrent.compare(*it) == 0 )) {
-                        // set new source preview
-                        new_source_preview_.setSource( Mixer::manager().createSourceFile(*it), filename);
-                        // remember current list item
-                        sourceMediaFileCurrent = *it;
-                    }
-                    // smart tooltip : displays only after timout when item changed
-                    if (ImGui::IsItemHovered()){
-                        if (filenametooltip.compare(filename)==0){
-                            ++tooltip;
-                            if (tooltip>30) {
-                                ImGui::BeginTooltip();
-                                ImGui::Text("%s", filenametooltip.c_str());
-                                ImGui::EndTooltip();
-                            }
-                        }
-                        else {
-                            filenametooltip.assign(filename);
-                            tooltip = 0;
-                        }
-                    }
+            // maximum height of the selector according to available height
+            const float max_height = MAXI(height_ - pos_top.y - 12.f * ImGui::GetFrameHeightWithSpacing(),
+                                          6.f * ImGui::GetTextLineHeight());
+            // display the selector of media files with their preview, and detect if one was selected
+            bool activated = false;
+            if (ImGuiToolkit::FileSelector(listboxname[new_media_mode], sourceMediaFiles, &sourceMediaFileCurrent,
+                                           ImVec2(0, max_height),
+                                           (ImGuiToolkit::FileSelectorMode) CLAMP(Settings::application.source.media_view, 0, 2),
+                                           [](const std::string &f, unsigned int *t, ImVec2 *uv0, ImVec2 *uv1, float *a) {
+                                               return MediaPreviews::manager().preview(f, t, uv0, uv1, a); },
+                                           &activated) ) {
+                // double clic: open the file directly
+                if (activated) {
+                    new_source_preview_.setSource();
+                    // replace or open source
+                    if (source_to_replace != nullptr)
+                        Mixer::manager().replaceSource(source_to_replace, Mixer::manager().createSourceFile(sourceMediaFileCurrent));
+                    else
+                        Mixer::manager().addSource( Mixer::manager().createSourceFile(sourceMediaFileCurrent) );
+                    // close NEW pannel
+                    navigator->togglePannelNew();
                 }
-                ImGui::ListBoxFooter();
+                // clic: set new source preview
+                else
+                    new_source_preview_.setSource( Mixer::manager().createSourceFile(sourceMediaFileCurrent),
+                                                   BaseToolkit::transliterate(sourceMediaFileCurrent) );
             }
 
             // Supplementary icons to manage the list
             ImVec2 pos_bot = ImGui::GetCursorPos();
             if (new_media_mode == MEDIA_RECORDING) {
                 // Clear list
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_top.y) );
+                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN + ImGui::GetFrameHeight(), pos_combo.y) );
                 if (ImGuiToolkit::IconButton( ICON_VI_CLEAR_LIST, "Clear list")) {
                     Settings::application.recentRecordings.filenames.clear();
                     Settings::application.recentRecordings.front_is_valid = false;
                     setNewMedia(MEDIA_RECORDING);
                 }
-                // Bottom Right side of the list: helper and options of Recent Recordings
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_bot.y - 2.f * ImGui::GetFrameHeightWithSpacing()));
-                ImGuiToolkit::HelpToolTip("Recently recorded videos (lastest on top). Clic on a filename to open.\n\n"
-                                         ICON_FA_LIST "  Auto-preload prepares this panel with the "
-                                         "most recent recording after 'Stop Record' or 'Save & continue'.");
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_bot.y - ImGui::GetFrameHeightWithSpacing()) );
-                if (ImGuiToolkit::ButtonToggle( ICON_FA_LIST, &Settings::application.recentRecordings.load_at_start, "Auto-preload" ) ){
-                    // demonstrate action
-                    if (Settings::application.recentRecordings.load_at_start
-                            && Settings::application.recentRecordings.filenames.size() > 0) {
-                        sourceMediaFileCurrent = sourceMediaFiles.front();
-                        std::string label = BaseToolkit::transliterate( sourceMediaFileCurrent );
-                        new_source_preview_.setSource( Mixer::manager().createSourceFile(sourceMediaFileCurrent), label);
-                    }
-                }
             }
             else if (new_media_mode == MEDIA_FOLDER) {
                 ImGui::PushID("##new_media_directory_actions");
                 // close list
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_top.y) );
+                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN + 2.f * ImGui::GetFrameHeight(), pos_combo.y) );
                 if (ImGuiToolkit::IconButton( ICON_VI_FOLDER_CLOSE, "Close directory")) {
                     Settings::application.recentImportFolders.filenames.remove(Settings::application.recentImportFolders.path);
                     if (Settings::application.recentImportFolders.filenames.empty())
@@ -397,14 +381,14 @@ void NewSourcePanel::Render(Navigator *navigator, const ImVec2 &iconsize)
                         setNewMedia(MEDIA_FOLDER, Settings::application.recentImportFolders.filenames.front());
                 }
                 // ordering list
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_top.y + ImGui::GetFrameHeightWithSpacing()) );
+                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN + ImGui::GetFrameHeight(), pos_combo.y) );
                 if ( ImGuiToolkit::IconMultistate(icons_ordering_files, &Settings::application.recentImportFolders.ordering, tooltips_ordering_files) )
                     new_media_mode_changed = true;
                 ImGui::PopID();
             }
             else if ( new_media_mode == MEDIA_RECENT ) {
                 // Clear list
-                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN, pos_top.y) );
+                ImGui::SetCursorPos( ImVec2( pannel_width_ IMGUI_RIGHT_ALIGN + ImGui::GetFrameHeight(), pos_combo.y) );
                 if (ImGuiToolkit::IconButton( ICON_VI_CLEAR_LIST, "Clear list")) {
                     Settings::application.recentImport.filenames.clear();
                     Settings::application.recentImport.front_is_valid = false;

@@ -256,6 +256,7 @@ struct SourceConfig
     int capture_naming;
     int capture_format;
     float inspector_zoom;
+    int media_view;
 
     SourceConfig() {
         new_type = 0;
@@ -264,6 +265,7 @@ struct SourceConfig
         capture_naming = 0;
         capture_format = 0; // GstToolkit::IMAGE_PNG
         inspector_zoom = 8.f;
+        media_view = 0; // ImGuiToolkit::FILESELECTOR_GRID
     }
 };
 
