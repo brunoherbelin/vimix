@@ -893,11 +893,15 @@ glm::vec2 AutomatonRig::mixingPosition (Source *s) const
     glm::vec2 pos = restPosition(s);
     MixingGroup *g = s->mixingGroup();
 
-    // rotation of the group: the source linked moves, the others (not locked)
+    // a locked source does not move
+    if (s->locked())
+        return pos;
+
+    // rotation of the group: the source linked moves, the others
     // rotate and scale around the center of the group (in rest poses)
     PathAutomaton *rotator = nullptr;
     const AutomatonLink *r = mixingGroupRotationLink(s, &rotator);
-    if (r && (r->source == s->id() || !s->locked())) {
+    if (r) {
         auto linked = session_->find(r->source);
         if (linked != session_->end()) {
             glm::vec2 center(0.f);
@@ -926,7 +930,7 @@ glm::vec2 AutomatonRig::mixingPosition (Source *s) const
             if (!l.active)
                 continue;
             const bool rotation = isMixingGroupRotation(l, View::MIXING);
-            if ( (!rotation && (l.source == s->id() || (!s->locked() && sameMixingGroup(s, l.source))))
+            if ( (!rotation && (l.source == s->id() || sameMixingGroup(s, l.source)))
                  || (rotation && g == nullptr && l.source == s->id()) )
                 pos += pa->mover() - l.anchor;
         }
@@ -1046,7 +1050,9 @@ void AutomatonRig::update ()
             for (auto &l : pa->links()) {
                 auto s = sources.find(l.source);
                 if ( l.active && s != sources.end() && (m == View::MIXING || s->second->hasImage()) ) {
-                    acquire(s->second, m).influenced = true;
+                    // (a locked source does not move)
+                    if ( !s->second->locked() )
+                        acquire(s->second, m).influenced = true;
                     // Mixing view: the sources of its group move too (not locked)
                     MixingGroup *g = m == View::MIXING ? s->second->mixingGroup() : nullptr;
                     if (g) {
