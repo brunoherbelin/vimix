@@ -249,6 +249,32 @@ glm::vec2 pushRift (glm::vec2 p, glm::vec2 center, float angle, float halflength
     return p + normal * (target - side);
 }
 
+glm::vec2 pullRadial (glm::vec2 p, glm::vec2 center, float radius, float limit)
+{
+    const glm::vec2 v = p - center;
+    const float d = glm::length(v);
+    if (d <= radius || d > limit)
+        return p;
+    return center + v * (std::max(radius, 0.f) / d);
+}
+
+glm::vec2 pullRift (glm::vec2 p, glm::vec2 center, float angle, float halflength, float halfgap, float limit)
+{
+    const glm::vec2 dir(std::cos(angle), std::sin(angle));
+    const glm::vec2 normal(-dir.y, dir.x);
+    const glm::vec2 v = p - center;
+    const float along = glm::dot(v, dir);
+    // outside of the segment : not affected
+    if (std::abs(along) > halflength)
+        return p;
+    const float side = glm::dot(v, normal);
+    if (std::abs(side) <= halfgap || std::abs(side) > limit)
+        return p;
+    // place on the border, on its side
+    const float target = side < 0.f ? -std::max(halfgap, 0.f) : std::max(halfgap, 0.f);
+    return p + normal * (target - side);
+}
+
 float distanceToPath (glm::vec2 p, const std::vector<glm::vec2> &path, bool loop)
 {
     if (path.empty())

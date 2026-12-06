@@ -92,6 +92,15 @@ glm::vec2 pushRadial (glm::vec2 p, glm::vec2 center, float radius);
 // (a point exactly on the axis is pushed on the positive side)
 glm::vec2 pushRift (glm::vec2 p, glm::vec2 center, float angle, float halflength, float halfgap);
 
+// Pull a point into a disk: a point farther than radius from center,
+// but not beyond limit, is placed on the circle, in its radial direction.
+glm::vec2 pullRadial (glm::vec2 p, glm::vec2 center, float radius, float limit);
+
+// Pull a point into a rift: a point of the band of half-gap 'limit' around the
+// segment (see pushRift), farther than halfgap from the axis, is placed on the
+// border of half-gap 'halfgap', on its side.
+glm::vec2 pullRift (glm::vec2 p, glm::vec2 center, float angle, float halflength, float halfgap, float limit);
+
 // Distance from a point to a polyline (closed if loop)
 float distanceToPath (glm::vec2 p, const std::vector<glm::vec2> &path, bool loop = false);
 

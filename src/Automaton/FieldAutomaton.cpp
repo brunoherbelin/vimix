@@ -56,6 +56,8 @@ HeartAutomaton::HeartAutomaton (View::Mode m, uint64_t id) : FieldAutomaton(m, i
 
     ring_ = replaceLine(root_, nullptr, circle(glm::vec2(0.f), 1.f), AUTOMATON_LINE_WIDTH_MOTION, AUTOMATON_ALPHA_MOTION, true);
     ring_->translation_.z = 0.03f;
+    echo_ = replaceLine(root_, nullptr, circle(glm::vec2(0.f), 1.f), AUTOMATON_LINE_WIDTH_ECHO, AUTOMATON_ALPHA_MOTION, true);
+    echo_->translation_.z = 0.03f;
 
     reset(glm::vec2(0.f), 0.5f);
 }
@@ -89,10 +91,18 @@ void HeartAutomaton::rebuild ()
 void HeartAutomaton::motion ()
 {
     const float r0 = innerRadius();
-    radius_ = r0 + (maxRadius() - r0) * wave(float(progress_), shape_);
+    const float r1 = maxRadius();
+    // the ring grows from the disk, or shrinks from the maximum ring when inverted
+    const float w = wave(float(progress_), shape_);
+    radius_ = reverse_ ? r1 - (r1 - r0) * w : r0 + (r1 - r0) * w;
     setLine(ring_, circle(controls_[0], radius_));
     ring_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
     setLineWidth(ring_, AUTOMATON_LINE_WIDTH_MOTION, true);
+    // echo of the ring in the direction of action: outside (push), or inside when inverted (pull)
+    const float tick = AUTOMATON_FIELD_TICK * uiscale_;
+    setLine(echo_, circle(controls_[0], reverse_ ? std::max(radius_ - tick, 1e-3f) : radius_ + tick));
+    echo_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
+    setLineWidth(echo_, AUTOMATON_LINE_WIDTH_ECHO);
     max_ring_->shader()->color = color(AUTOMATON_ALPHA_GUIDE);
     setLineWidth(max_ring_, AUTOMATON_LINE_WIDTH_GUIDE);
     disk_->shader()->color = color(AUTOMATON_ALPHA_FILL);
@@ -100,6 +110,9 @@ void HeartAutomaton::motion ()
 
 glm::vec2 HeartAutomaton::push (glm::vec2 p) const
 {
+    // inverted: sources between the ring and the maximum ring are pulled onto the ring
+    if (reverse_)
+        return pullRadial(p, controls_[0], radius_, maxRadius());
     // sources inside the disk are not affected (e.g. the heart was placed
     // above a source while disabled): they stay in place while they remain inside
     if (glm::distance(p, controls_[0]) < innerRadius())
@@ -137,7 +150,8 @@ RiftAutomaton::RiftAutomaton (View::Mode m, uint64_t id) : FieldAutomaton(m, id)
     period_ = 2.0;
     shape_ = SHAPE_SMOOTH;
 
-    const std::vector<glm::vec2> p = { glm::vec2(0.f), glm::vec2(1.f, 0.f) };
+    // lines with a tick at each end (brackets)
+    const std::vector<glm::vec2> p = { glm::vec2(0.f, 1.f), glm::vec2(0.f), glm::vec2(1.f, 0.f), glm::vec2(1.f, 1.f) };
     line_a_ = replaceLine(root_, nullptr, p, AUTOMATON_LINE_WIDTH_MOTION, AUTOMATON_ALPHA_MOTION);
     line_a_->translation_.z = 0.03f;
     line_b_ = replaceLine(root_, nullptr, p, AUTOMATON_LINE_WIDTH_MOTION, AUTOMATON_ALPHA_MOTION);
@@ -181,12 +195,16 @@ void RiftAutomaton::rebuild ()
 
 void RiftAutomaton::motion ()
 {
-    gap_ = halfgap_ * wave(float(progress_), shape_);
+    // the lines open from the axis, or close from the maximum gap when inverted
+    const float w = wave(float(progress_), shape_);
+    gap_ = halfgap_ * (reverse_ ? 1.f - w : w);
     const glm::vec2 d = controls_[1] - controls_[0];
     const glm::vec2 u = direction();
     const glm::vec2 n = glm::vec2(-u.y, u.x) * std::max(gap_, 1e-4f);
-    setLine(line_a_, { controls_[0] - d + n, controls_[1] + n });
-    setLine(line_b_, { controls_[0] - d - n, controls_[1] - n });
+    // ticks at the ends of the lines point outward (push), or inward when inverted (pull)
+    const glm::vec2 t = glm::vec2(-u.y, u.x) * (AUTOMATON_FIELD_TICK * uiscale_ * (reverse_ ? -1.f : 1.f));
+    setLine(line_a_, { controls_[0] - d + n + t, controls_[0] - d + n, controls_[1] + n, controls_[1] + n + t });
+    setLine(line_b_, { controls_[0] - d - n - t, controls_[0] - d - n, controls_[1] - n, controls_[1] - n - t });
     line_a_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
     line_b_->shader()->color = color(AUTOMATON_ALPHA_MOTION);
     setLineWidth(line_a_, AUTOMATON_LINE_WIDTH_MOTION, true);
@@ -198,6 +216,10 @@ void RiftAutomaton::motion ()
 glm::vec2 RiftAutomaton::push (glm::vec2 p) const
 {
     const glm::vec2 u = direction();
+    // inverted: sources between the lines and the maximum gap are pulled onto the lines
+    if (reverse_)
+        return pullRift(p, controls_[0], std::atan2(u.y, u.x),
+                        glm::distance(controls_[0], controls_[1]), gap_, halfgap_);
     return pushRift(p, controls_[0], std::atan2(u.y, u.x),
                     glm::distance(controls_[0], controls_[1]), gap_);
 }

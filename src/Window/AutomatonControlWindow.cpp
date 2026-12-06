@@ -813,12 +813,12 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
                                                         "Loop\nRepeat cycles indefinitely" };
     ImGui::SameLine();
     const bool directional = a->type() < Automaton::AUTOMATON_HEART;  // linear, circular and free path
-    // right part: [direction] loop | [linked sources] enable delete
+    // right part: direction (or invert) loop | [linked sources] enable delete
     // the combo of linked sources takes the space left (if enough)
     PathAutomaton *pa = dynamic_cast<PathAutomaton *>(a);
     const float x_left  = ImGui::GetCursorScreenPos().x;
     const float x_right = top.x + bar_width;
-    const float w_icons = bar_height * (directional ? 3.f : 2.f);
+    const float w_icons = bar_height * 3.f;
     const float w_sep   = ImGui::CalcTextSize("|").x + 2.f * h_space;
     float w_combo = 0.f;
     if (pa && !pa->links().empty()) {
@@ -844,6 +844,18 @@ bool AutomatonControlWindow::DrawControlBar (AutomatonRig *rig, Automaton *a)
             a->setReverse(current_direction > 0);
             rig->unlock();
             Action::manager().store(a->name() + ": Direction");
+        }
+        ImGui::SameLine(0, h_space);
+    }
+    // invert the effect of fields (pull instead of push)
+    else {
+        bool inverted = a->reverse();
+        if (ImGuiToolkit::IconToggle(ICON_FA_THEATER_MASKS, &inverted,
+                                     "Invert\nPull sources inside instead of pushing them away")) {
+            rig->lock();
+            a->setReverse(inverted);
+            rig->unlock();
+            Action::manager().store(a->name() + (inverted ? ": Invert" : ": Not invert"));
         }
         ImGui::SameLine(0, h_space);
     }

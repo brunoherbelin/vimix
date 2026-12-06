@@ -7,7 +7,8 @@ class Mesh;
 
 /**
  * @brief The FieldAutomaton acts on all the sources of its view (in its ViewSpace,
- * and not locked), by pushing their positions away from an area
+ * and not locked), by pushing their positions away from an area (or, when inverted, by pulling
+ * them into an area). Inverted is the 'reverse' property of the Automaton.
  */
 class FieldAutomaton : public Automaton
 {
@@ -24,6 +25,11 @@ protected:
  * the ring grows from the disk to a maximum radius and shrinks back at each cycle,
  * pushing away the sources (and bringing them back). The sources inside the disk
  * are not affected: they stay in place as long as they remain inside the disk.
+ * Inverted, the ring shrinks from the maximum radius to the disk and back, pulling
+ * the sources inside (and bringing them back); sources beyond the maximum radius
+ * are not affected.
+ * A thin echo ring next to the beating ring shows the direction of action
+ * (outside when pushing, inside when pulling).
  * controls: [ C, P0, P1 ] the center, a point on the disk and a point at maximum radius
  */
 class HeartAutomaton : public FieldAutomaton
@@ -51,12 +57,16 @@ protected:
     float radius_;
     Mesh *disk_;
     LineStrip *ring_;
+    LineStrip *echo_;
     LineStrip *max_ring_;
 };
 
 /**
  * @brief The RiftAutomaton is a pair of lines separating from each other and
  * closing back at each cycle: no source can remain between the lines.
+ * Inverted, the lines start at the maximum gap and close on the axis at each cycle,
+ * pulling the sources between them onto the axis (and bringing them back).
+ * The lines are drawn as brackets, with ticks pointing in the direction of action.
  * controls: [ C, E, G ] the center, the end of the lines and the maximum gap
  */
 class RiftAutomaton : public FieldAutomaton

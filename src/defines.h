@@ -209,11 +209,13 @@
 #define AUTOMATON_KEY_BUTTON_SIZE    0.06f  // buttons to add / remove key points of free paths
 #define AUTOMATON_KEY_BUTTON_PICK    0.07f
 #define AUTOMATON_LINE_PICK          0.03f  // distance to lines to touch an automaton (to select it)
+#define AUTOMATON_FIELD_TICK         0.04f  // rift ticks and heart echo ring: offset in the direction of action
 #define AUTOMATON_KEY_BUTTON_AHEAD   0.16f  // distance of buttons after the end point (along the path)
 #define AUTOMATON_KEY_BUTTON_SIDE    0.07f  // distance of buttons on each side of the path
 #define AUTOMATON_LINE_WIDTH         6.0f   // path of path automatons
 #define AUTOMATON_LINE_WIDTH_MOTION  (AUTOMATON_LINE_WIDTH * 1.2f) // moving lines of field automatons (heart ring, rift lines)
 #define AUTOMATON_LINE_WIDTH_GUIDE   (AUTOMATON_LINE_WIDTH * 0.8f) // limits of field automatons (heart max ring, rift axis)
+#define AUTOMATON_LINE_WIDTH_ECHO    (AUTOMATON_LINE_WIDTH * 0.3f) // echo ring of heart (direction of action)
 #define AUTOMATON_LINE_WIDTH_LINK    (AUTOMATON_LINE_WIDTH * 0.6f) // lines from mover to linked sources
 #define AUTOMATON_LINE_UNSELECTED    0.5f   // main lines (path, ring, rift lines) are thinner when not selected
 #define AUTOMATON_ALPHA_PATH         0.8f
