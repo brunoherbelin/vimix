@@ -45,8 +45,13 @@
 #include "NavigatorCodec.h"
 #include "SourcePanel.h"
 
-// Transcoding options for a video source: codec, upscaling model, keyframes
-// and audio. Fills `options` with what the user has selected; `enabled` is
+// Speed-up of transcoded videos: maximum factor, and shortest duration of the
+// sped-up video, which lowers the maximum factor for short videos
+#define UPSPEED_MAX 10
+#define UPSPEED_MIN_DURATION (1 * GST_SECOND)
+
+// Transcoding options for a video source: codec, upscaling model, speed-up,
+// keyframes and audio. Fills `options` with what the user has selected; `enabled` is
 // false while a transcoding is running, which freezes the switches.
 static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, TranscoderOptions &options)
 {
@@ -83,6 +88,30 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     }
     const int upscale_factor = Upscaler::model(transcode_upscaler).factor;
 
+    // Speed-up factor, limited so that the video produced is not too short:
+    // the user preference is kept, but lowered locally for a short video
+    const GstClockTime duration = mp->timeline()->duration();
+    const int upspeed_max = GST_CLOCK_TIME_IS_VALID(duration)
+        ? (int) CLAMP(duration / UPSPEED_MIN_DURATION, 1, UPSPEED_MAX) : 1;
+    int transcode_upspeed = MIN(Settings::application.transcode_upspeed, upspeed_max);
+    ImGuiToolkit::PushDisabled(upspeed_max < 2);
+    ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
+    if (ImGui::SliderInt("##UpspeedTranscode", &transcode_upspeed, 1, MAX(upspeed_max, 2),
+                         transcode_upspeed < 2 ? "None" : UNICODE_MULTIPLY "%d"))
+        // the user selected a factor: change the preference
+        Settings::application.transcode_upspeed = transcode_upspeed = CLAMP(transcode_upspeed, 1, upspeed_max);
+    if (ImGui::IsItemHovered() && GST_CLOCK_TIME_IS_VALID(duration)) {
+        const std::string tip = transcode_upspeed < 2
+            ? std::string("Keep the original speed")
+            : "Play " + std::to_string(transcode_upspeed) + " times faster\nDuration "
+              + GstToolkit::time_to_string(duration / transcode_upspeed, GstToolkit::TIME_STRING_READABLE);
+        ImGuiToolkit::ToolTip(tip.c_str());
+    }
+    ImGuiToolkit::PopDisabled(upspeed_max < 2);
+    ImGui::SameLine(0, IMGUI_SAME_LINE);
+    if (ImGuiToolkit::TextButton("Upspeed"))
+        Settings::application.transcode_upspeed = transcode_upspeed = 1;
+
     ImGui::Spacing();
     // Keyframes
     bool force_keyframes = Settings::application.transcode_options[0] != 0;
@@ -91,17 +120,22 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     enabled && transcode_profile != GstToolkit::JPEG_MULTI);
     Settings::application.transcode_options[0] = force_keyframes ? 1 : 0;
     // audio: upscaling splits the pipeline around the GPU inference,
-    // which no audio stream can cross, so the switch is forced on
-    bool force_no_audio = Settings::application.transcode_options[2] != 0 || upscale_factor > 1;
+    // which no audio stream can cross, and speeding up needs the soundtouch
+    // plugin to change the tempo, so the switch is forced on otherwise
+    const bool upspeed_no_audio = transcode_upspeed > 1 && !GstToolkit::has_feature("pitch");
+    const bool audio_forced = upscale_factor > 1 || upspeed_no_audio;
+    bool force_no_audio = Settings::application.transcode_options[2] != 0 || audio_forced;
     ImGuiToolkit::ButtonSwitch( "Remove audio", &force_no_audio,
     upscale_factor > 1 ? "Audio tracks cannot be kept when upscaling"
+    : upspeed_no_audio ? "Audio tracks cannot be kept when speeding up (GStreamer soundtouch plugin missing)"
                        : "Do not include audio tracks in produced video",
-    enabled && transcode_profile != GstToolkit::JPEG_MULTI && upscale_factor < 2);
-    if (upscale_factor < 2)
+    enabled && transcode_profile != GstToolkit::JPEG_MULTI && !audio_forced);
+    if (!audio_forced)
         Settings::application.transcode_options[2] = force_no_audio ? 1 : 0;
 
     options = TranscoderOptions( static_cast<GstToolkit::Profile>(transcode_profile),
                                  force_keyframes, force_no_audio, transcode_upscaler );
+    options.upspeed = transcode_upspeed;
 }
 
 // Transcoding options for still images (a single image or the images of a

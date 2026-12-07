@@ -37,6 +37,7 @@ struct TranscoderOptions {
     bool force_keyframes;         ///< Force keyframe at every second (for easier seeking/editing)
     bool force_no_audio;          ///< Force removal of audio stream (create video-only output)
     std::string upscaler;         ///< Name of an UpscalerModel; Upscaler::NONE for no upscaling
+    guint upspeed;                ///< Speed-up factor: plays N times faster, keeping 1 frame out of N (1 for none)
     bool stream_copy;             ///< Copy video and audio streams without re-encoding (Matroska output)
     guint width, height;          ///< Output frame size, letterboxed (0 to keep the source size)
     guint framerate_n, framerate_d; ///< Output framerate (0 to keep the source framerate)
@@ -54,6 +55,7 @@ struct TranscoderOptions {
         , force_keyframes(keyframes)
         , force_no_audio(no_audio)
         , upscaler(upscaler)
+        , upspeed(1)
         , stream_copy(false)
         , width(0), height(0)
         , framerate_n(0), framerate_d(1)
@@ -69,6 +71,7 @@ struct TranscoderOptions {
         , force_keyframes(false)
         , force_no_audio(true)
         , upscaler(upscaler)
+        , upspeed(1)
         , stream_copy(false)
         , width(0), height(0)
         , framerate_n(0), framerate_d(1)
@@ -114,6 +117,11 @@ struct TranscoderOptions {
  * faded to black (RGB multiplied by the fading at the time of the frame in
  * the source), as a MediaSource does in color fading mode. Only the video is
  * affected, and it cannot be combined with a stream copy.
+ *
+ * When TranscoderOptions gives an upspeed factor N, the output plays N times
+ * faster: videorate keeps 1 frame out of N at the source framerate, and the
+ * audio tempo is changed (pitch preserved) by soundtouch's pitch element when
+ * available, the audio being dropped otherwise. Not possible with a stream copy.
  */
 class Transcoder
 {
@@ -283,6 +291,7 @@ private:
     std::string decode_desc_;     // source -> RGB frames, built in start()
     std::string video_encoder_;   // encoder fragment for the profile, chosen in start()
     int upscale_factor_;          // 1 when not upscaling
+    int upspeed_;                 // 1 when not speeding up
 
     // range of the source to transcode
     GstClockTime range_begin_;

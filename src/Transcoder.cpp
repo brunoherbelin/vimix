@@ -114,6 +114,24 @@ GstPadProbeReturn limit_jpeg_frames_probe(GstPad *pad, GstPadProbeInfo *info, gp
     return GST_PAD_PROBE_OK;
 }
 
+// Set up the videorate element named 'rate' of a pipeline, which must not be
+// playing yet (its rate can only be set in NULL or READY state):
+// - not duplicating the last frame (up to 1 second by default) when the
+//   stream ends; property available since GStreamer 1.22
+// - speed-up factor: timestamps divided by `speed`, and the source framerate
+//   kept, so that videorate keeps 1 frame out of `speed`
+void setup_videorate(GstElement *pipeline, int speed)
+{
+    GstElement *rate = gst_bin_get_by_name(GST_BIN(pipeline), "rate");
+    if (rate) {
+        if (g_object_class_find_property(G_OBJECT_GET_CLASS(rate), "max-closing-segment-duplication-duration"))
+            g_object_set(G_OBJECT(rate), "max-closing-segment-duplication-duration", (guint64) 0, NULL);
+        if (speed > 1)
+            g_object_set(G_OBJECT(rate), "rate", (gdouble) speed, NULL);
+        gst_object_unref(rate);
+    }
+}
+
 } // namespace
 
 Transcoder::Transcoder(const std::string& input_filename, const std::string& output_filename)
@@ -130,6 +148,7 @@ Transcoder::Transcoder(const std::string& input_filename, const std::string& out
     , duration_(-1)
     , position_(0)
     , upscale_factor_(1)
+    , upspeed_(1)
     , range_begin_(GST_CLOCK_TIME_NONE)
     , range_end_(GST_CLOCK_TIME_NONE)
     , range_ready_(false)
@@ -157,6 +176,7 @@ Transcoder::Transcoder(const std::list<std::string>& input_files, const std::str
     , duration_(-1)
     , position_(0)
     , upscale_factor_(1)
+    , upspeed_(1)
     , range_begin_(GST_CLOCK_TIME_NONE)
     , range_end_(GST_CLOCK_TIME_NONE)
     , range_ready_(false)
@@ -257,6 +277,8 @@ std::string Transcoder::generateOutputFilename(const std::string& input, const T
     const int factor = Upscaler::model(options.upscaler).factor;
     if (factor > 1)
         suffix += "_upscaled_x" + std::to_string(factor);
+    if (!options.isImage() && options.upspeed > 1)
+        suffix += "_speed_x" + std::to_string(options.upspeed);
     // keyframes and audio do not apply to a still image
     if (!options.isImage()) {
         if (options.stream_copy)
@@ -310,6 +332,9 @@ bool Transcoder::start(const TranscoderOptions& options)
     // ncnn Vulkan backend, simply means no upscaling
     const UpscalerModel &upscaler = Upscaler::model(options.upscaler);
     upscale_factor_ = (Upscaler::available() && upscaler.factor > 1) ? upscaler.factor : 1;
+
+    // Speed-up factor (not for a still image)
+    upspeed_ = is_still_image_ ? 1 : std::clamp((int) options.upspeed, 1, 10);
 
     // Generate output filename (or folder, for JPEG_MULTI) based on options;
     // a sequence of videos is named after the part common to all files
@@ -408,6 +433,10 @@ bool Transcoder::start(const TranscoderOptions& options)
         }
         if (fading_) {
             setError("Cannot apply fading when copying streams");
+            return false;
+        }
+        if (upspeed_ > 1) {
+            setError("Cannot change speed when copying streams");
             return false;
         }
         return startCopy(input_filename_, has_audio && !options.force_no_audio);
@@ -523,6 +552,10 @@ bool Transcoder::start(const TranscoderOptions& options)
             : "videoconvert ! video/x-raw,format=RGB ! ";
         if (fading_)
             decode_desc_ += "videobalance name=fading ! ";
+        // speed-up: drop frames before upscaling them (after the fading,
+        // which needs the timestamps of the source)
+        if (upspeed_ > 1)
+            decode_desc_ += "videorate name=rate ! ";
         decode_desc_ += "appsink name=sink";
 
         video_encoder_ = video_encoder;
@@ -536,6 +569,8 @@ bool Transcoder::start(const TranscoderOptions& options)
                 Log::Info("Transcoder: Audio track dropped (not supported when upscaling)");
             Log::Info("Transcoder: Upscaling x%d with model '%s', encoding %d x %d frames",
                       upscale_factor_, upscaler.name, frame_out_width, frame_out_height);
+            if (upspeed_ > 1)
+                Log::Info("Transcoder: Speeding up x%d (1 frame out of %d)", upspeed_, upspeed_);
         }
 
         started_ = true;
@@ -565,6 +600,7 @@ bool Transcoder::start(const TranscoderOptions& options)
     // videorate ensures regular timestamps: sources with missing frames (variable
     // framerate) otherwise lead the parser to drop PTS, and the muxer to fail
     const bool reframe = !is_still_image_ && options.framerate_n > 0 && options.framerate_d > 0;
+    // (also performs the speed-up, see setup_videorate)
     if (!is_still_image_)
         description += "videorate name=rate ! ";
     description += "videoscale ! ";
@@ -594,14 +630,20 @@ bool Transcoder::start(const TranscoderOptions& options)
         description += muxer;
         description += " name=mux ! filesink name=sink location=\"" + output_filename_ + "\" ";
 
-        if (has_audio && !options.force_no_audio) {
+        // speed-up of audio: change of tempo, preserving the pitch
+        const bool audio_tempo = upspeed_ < 2 || GstToolkit::has_feature("pitch");
+        if (has_audio && !options.force_no_audio && audio_tempo) {
             description += "dec. ! queue name=aq ! audioconvert ! audioresample ! ";
+            if (upspeed_ > 1)
+                description += "pitch tempo=" + std::to_string(upspeed_) + " ! audioconvert ! ";
             if (options.profile() == GstToolkit::VPX_RT)
                 description += "opusenc ! opusparse ! queue ! mux. ";
             else
                 description += "avenc_aac ! aacparse ! queue ! mux. ";
             Log::Info("Transcoder: Encoding audio track");
         }
+        else if (has_audio && !options.force_no_audio)
+            Log::Info("Transcoder: Audio track dropped (soundtouch 'pitch' not available for speed change)");
         else if (has_audio)
             Log::Info("Transcoder: Audio removal forced by options");
     }
@@ -645,14 +687,10 @@ bool Transcoder::start(const TranscoderOptions& options)
         }
     }
 
-    // videorate should not duplicate the last frame (up to 1 second by default) when
-    // the stream ends; property available since GStreamer 1.22
-    GstElement *rate = gst_bin_get_by_name(GST_BIN(pipeline_), "rate");
-    if (rate) {
-        if (g_object_class_find_property(G_OBJECT_GET_CLASS(rate), "max-closing-segment-duplication-duration"))
-            g_object_set(G_OBJECT(rate), "max-closing-segment-duplication-duration", (guint64) 0, NULL);
-        gst_object_unref(rate);
-    }
+    // videorate: no duplicated last frame, speed-up
+    setup_videorate(pipeline_, upspeed_);
+    if (upspeed_ > 1)
+        Log::Info("Transcoder: Speeding up x%d (1 frame out of %d)", upspeed_, upspeed_);
 
     // Range: hold back the data entering each branch until the seek,
     // and end each branch at the first buffer after the range: a stop position
@@ -1048,9 +1086,10 @@ double Transcoder::progress()
     if (gst_element_query_position(pipeline_, GST_FORMAT_TIME, &pos) &&
         gst_element_query_duration(pipeline_, GST_FORMAT_TIME, &dur) &&
         dur > 0 && pos >= 0) {
-        // progress within the range
-        const gint64 b = GST_CLOCK_TIME_IS_VALID(range_begin_) ? (gint64) range_begin_ : 0;
-        const gint64 e = GST_CLOCK_TIME_IS_VALID(range_end_) ? std::min((gint64) range_end_, dur) : dur;
+        // progress within the range (in media time, divided by the speed-up
+        // as position and duration are given by videorate in output time)
+        const gint64 b = GST_CLOCK_TIME_IS_VALID(range_begin_) ? (gint64) range_begin_ / upspeed_ : 0;
+        const gint64 e = GST_CLOCK_TIME_IS_VALID(range_end_) ? std::min((gint64) range_end_ / upspeed_, dur) : dur;
         if (e > b)
             return std::clamp(static_cast<double>(pos - b) / static_cast<double>(e - b), 0.0, 1.0);
     }
@@ -1141,6 +1180,7 @@ void Transcoder::runUpscale(TranscoderOptions options)
         }
         sink = gst_bin_get_by_name(GST_BIN(dec_pipe), "sink");
         addFadingProbe(dec_pipe);
+        setup_videorate(dec_pipe, upspeed_);
 
         // splitmuxsrc of a sequence of videos plays the list of files
         if (!input_files_.empty()) {

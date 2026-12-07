@@ -18,6 +18,7 @@
 **/
 
 
+#include <algorithm>
 #include <cstddef>
 #include <tinyxml2.h>
 #include "Toolkit/tinyxml2Toolkit.h"
@@ -224,6 +225,7 @@ void Settings::terminate(uint64_t runtime, const std::string &filename)
     transcodeNode->SetAttribute("option_2", application.transcode_options[2]);
     transcodeNode->SetAttribute("image_format", application.transcode_image_format);
     transcodeNode->SetAttribute("upscaler", application.transcode_upscaler.c_str());
+    transcodeNode->SetAttribute("upspeed", application.transcode_upspeed);
     applicationNode->InsertEndChild(transcodeNode);
 
     XMLElement *exportNode = xmlDoc.NewElement( "Export" );
@@ -692,6 +694,8 @@ void Settings::init(const std::string &filename)
                 const char *upscaler = transcodeNode->Attribute("upscaler");
                 if (upscaler != nullptr)
                     application.transcode_upscaler = upscaler;
+                transcodeNode->QueryIntAttribute("upspeed", &application.transcode_upspeed) ;
+                application.transcode_upspeed = std::clamp(application.transcode_upspeed, 1, 10);
             }
 
             XMLElement * exportNode = applicationNode->FirstChildElement("Export");

@@ -433,6 +433,8 @@ struct Application
     int transcode_image_format;
     // name of the selected UpscalerModel (Upscaler::NONE for no upscaling)
     std::string transcode_upscaler;
+    // speed-up factor of transcoded videos (1 for none)
+    int transcode_upspeed;
     bool export_options[3];
 
     Application() : fresh_start(false), instance_id(0), name(APP_NAME), executable(APP_NAME) {
@@ -480,6 +482,7 @@ struct Application
         transcode_options[2] = 0;  // force_no_audio
         transcode_image_format = 0; // GstToolkit::IMAGE_PNG
         transcode_upscaler = "";   // no upscaling (Upscaler::NONE)
+        transcode_upspeed = 1;     // no speed-up
         export_options[0] = true;
         export_options[1] = false;
         export_options[2] = false;
