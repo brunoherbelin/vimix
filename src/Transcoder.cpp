@@ -391,6 +391,7 @@ bool Transcoder::start(const TranscoderOptions& options)
     bool source_is_image = false;
     guint frame_width = 0;
     guint frame_height = 0;
+    guint framerate_n = 0, framerate_d = 1;
 
     if (disc_info) {
         GList *video_streams = gst_discoverer_info_get_video_streams(disc_info);
@@ -402,6 +403,8 @@ bool Transcoder::start(const TranscoderOptions& options)
                 Log::Info("Transcoder: Source video is interlaced, deinterlacing will be applied");
             frame_width = gst_discoverer_video_info_get_width(vinfo);
             frame_height = gst_discoverer_video_info_get_height(vinfo);
+            framerate_n = gst_discoverer_video_info_get_framerate_num(vinfo);
+            framerate_d = gst_discoverer_video_info_get_framerate_denom(vinfo);
             gst_discoverer_stream_info_list_free(video_streams);
         } else {
             Log::Warning("Transcoder: No video stream detected");
@@ -456,6 +459,19 @@ bool Transcoder::start(const TranscoderOptions& options)
     const bool rescale = !is_still_image_ && upscale_factor_ == 1 && options.width > 0 && options.height > 0;
     const int frame_out_width = rescale ? (int) options.width : (int) frame_width * upscale_factor_;
     const int frame_out_height = rescale ? (int) options.height : (int) frame_height * upscale_factor_;
+
+    // Speed-up: videorate needs a fixed output framerate to space the frames
+    // it keeps (it aborts on a source of variable framerate, 0/1 in caps): the
+    // nominal framerate of the source, or 30 fps if it has none
+    std::string upspeed_caps;
+    if (upspeed_ > 1) {
+        if (framerate_n == 0 || framerate_d == 0) {
+            framerate_n = 30;
+            framerate_d = 1;
+        }
+        upspeed_caps = "video/x-raw,framerate=" + std::to_string(framerate_n) + "/"
+                       + std::to_string(framerate_d) + " ! ";
+    }
 
     // A still format can only hold one frame: refuse to silently turn a video
     // into its first frame, which is never what the user meant
@@ -555,7 +571,7 @@ bool Transcoder::start(const TranscoderOptions& options)
         // speed-up: drop frames before upscaling them (after the fading,
         // which needs the timestamps of the source)
         if (upspeed_ > 1)
-            decode_desc_ += "videorate name=rate ! ";
+            decode_desc_ += "videorate name=rate ! " + upspeed_caps;
         decode_desc_ += "appsink name=sink";
 
         video_encoder_ = video_encoder;
@@ -603,6 +619,9 @@ bool Transcoder::start(const TranscoderOptions& options)
     // (also performs the speed-up, see setup_videorate)
     if (!is_still_image_)
         description += "videorate name=rate ! ";
+    // (the requested framerate otherwise fixes the framerate of the speed-up)
+    if (!reframe)
+        description += upspeed_caps;
     description += "videoscale ! ";
     if (rescale || reframe) {
         description += "video/x-raw";
