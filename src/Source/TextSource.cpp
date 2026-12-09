@@ -74,7 +74,7 @@ bool TextContents::SubtitleDiscoverer(const std::string &path)
 
 
 TextContents::TextContents()
-    : Stream(), src_(nullptr), txt_(nullptr),
+    : Stream(), src_(nullptr), txt_(nullptr), subtitle_end_(0), subtitle_eos_(false),
     fontdesc_(""), color_(0xffffffff), outline_(2), outline_color_(4278190080),
     halignment_(1), valignment_(2), xalignment_(0.f), yalignment_(0.f)
 {
@@ -152,6 +152,20 @@ void TextContents::execute_open()
         if (src_) {
             // set the location of the file
             g_object_set(G_OBJECT(src_), "location", text_.c_str(), NULL);
+
+            // watch the subtitles to loop at the end of the last one
+            subtitle_end_ = 0;
+            subtitle_eos_ = false;
+            GstElement *sp = gst_bin_get_by_name(GST_BIN(pipeline_), "sp");
+            if (sp) {
+                GstPad *pad = gst_element_get_static_pad(sp, "src");
+                gst_pad_add_probe(pad,
+                                  (GstPadProbeType) (GST_PAD_PROBE_TYPE_BUFFER
+                                                     | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                                  callback_subtitle, this, NULL);
+                gst_object_unref(pad);
+                gst_object_unref(sp);
+            }
         }
         else {
             // set the content of the text overlay
@@ -234,7 +248,7 @@ void TextContents::open(const std::string &text, glm::ivec2 res)
     if (TextContents::SubtitleDiscoverer(text_)) {
         // setup a pipeline that reads the file and parses subtitle
         // Log::Info("Using %s as subtitle file", text.c_str());
-        gstreamer_pattern = "filesrc name=src ! subparse ! queue ! txt. ";
+        gstreamer_pattern = "filesrc name=src ! subparse name=sp ! queue ! txt. ";
     } else {
         // else, setup a pipeline with custom appsrc
         // Log::Info("Using '%s' as raw text content", text.c_str());
@@ -245,6 +259,40 @@ void TextContents::open(const std::string &text, glm::ivec2 res)
 
     // (private) open stream
     Stream::open(gstreamer_pattern, res.x, res.y);
+}
+
+GstPadProbeReturn TextContents::callback_subtitle(GstPad *, GstPadProbeInfo *info, gpointer p)
+{
+    TextContents *tc = static_cast<TextContents *>(p);
+
+    // keep the end time of the last subtitle
+    if (info->type & GST_PAD_PROBE_TYPE_BUFFER) {
+        GstBuffer *buf = GST_PAD_PROBE_INFO_BUFFER(info);
+        if (GST_BUFFER_PTS_IS_VALID(buf)) {
+            GstClockTime t = GST_BUFFER_PTS(buf);
+            if (GST_BUFFER_DURATION_IS_VALID(buf))
+                t += GST_BUFFER_DURATION(buf);
+            if (t > tc->subtitle_end_)
+                tc->subtitle_end_ = t;
+        }
+    }
+    // no more subtitles after end of stream
+    else if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_EOS)
+        tc->subtitle_eos_ = true;
+
+    return GST_PAD_PROBE_OK;
+}
+
+void TextContents::update()
+{
+    Stream::update();
+
+    // rewind subtitles after the end of the last one
+    if (subtitle_eos_ && subtitle_end_ > 0 && position() != GST_CLOCK_TIME_NONE
+        && position() >= subtitle_end_) {
+        subtitle_eos_ = false;
+        rewind();
+    }
 }
 
 void TextContents::setText(const std::string &t)
@@ -412,7 +460,7 @@ std::string_view TextSource::type() const
 std::string TextSource::info() const
 {
     if ( contents()->isSubtitle() )
-        return "Subtitle file";
+        return "Text Subtitle";
     else
         return "Text";
 }

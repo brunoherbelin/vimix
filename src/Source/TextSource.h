@@ -1,6 +1,8 @@
 #ifndef TEXTSOURCE_H
 #define TEXTSOURCE_H
 
+#include <atomic>
+
 #include "StreamSource.h"
 #include <gst/app/gstappsrc.h>
 
@@ -9,6 +11,7 @@ class TextContents : public Stream
 public:
     TextContents();
     void open(const std::string &contents, glm::ivec2 res);
+    void update() override;
 
     void setText(const std::string &t);
     inline std::string text() const { return text_; }
@@ -62,6 +65,11 @@ private:
     GstElement *txt_;
     void execute_open() override;
     void push_data();
+
+    // subtitles loop
+    std::atomic<GstClockTime> subtitle_end_;
+    std::atomic<bool> subtitle_eos_;
+    static GstPadProbeReturn callback_subtitle(GstPad *, GstPadProbeInfo *info, gpointer p);
 
     std::string text_;
     std::string fontdesc_;

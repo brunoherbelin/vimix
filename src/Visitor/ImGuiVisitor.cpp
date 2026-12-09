@@ -2332,10 +2332,12 @@ void ImGuiVisitor::visit(TextSource &s)
         if (tc->isSubtitle()) {
             static char dummy_str[1024];
             ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
-            snprintf(dummy_str, 1024, "%s", _contents.c_str());
+            snprintf(dummy_str, 1024, "%s", SystemToolkit::filename(_contents).c_str());
             ImGuiToolkit::PushDisabled(true);
             ImGui::InputText("##Filesubtitle", dummy_str, IM_ARRAYSIZE(dummy_str), ImGuiInputTextFlags_ReadOnly);
             ImGuiToolkit::PopDisabled(true);
+            if (ImGui::IsItemHovered())
+                ImGuiToolkit::ToolTip(_contents.c_str());
             botom = ImGui::GetCursorPos();
             // Action on the filename
             ImGui::SetCursorPos(ImVec2(top.x, botom.y - ImGui::GetFrameHeight()));
