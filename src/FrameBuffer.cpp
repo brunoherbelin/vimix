@@ -207,7 +207,9 @@ void FrameBuffer::init()
 
     // create texture with Mipmapping with multiple levels
     if (flags_ & FrameBuffer_mipmap) {
-        glTexStorage2D(GL_TEXTURE_2D, MIPMAP_LEVEL + 1, (flags_ & FrameBuffer_alpha) ? GL_RGBA8 : GL_RGB8, attrib_.viewport.x, attrib_.viewport.y);
+        // no more levels than the texture size allows (down to 1x1), otherwise glTexStorage2D fails
+        const int maxlevels = static_cast<int>( std::log2( MAX(attrib_.viewport.x, attrib_.viewport.y) ) ) + 1;
+        glTexStorage2D(GL_TEXTURE_2D, MIN(MIPMAP_LEVEL + 1, maxlevels), (flags_ & FrameBuffer_alpha) ? GL_RGBA8 : GL_RGB8, attrib_.viewport.x, attrib_.viewport.y);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     }
     // default : create simple texture for RGB(A)
@@ -370,6 +372,12 @@ std::string FrameBuffer::info() const
 glm::vec3 FrameBuffer::resolution() const
 {
     return glm::vec3(attrib_.viewport.x, attrib_.viewport.y, 0.f);
+}
+
+bool FrameBuffer::hasFormat(glm::vec3 resolution, FrameBufferFlags flags) const
+{
+    return attrib_.viewport == glm::ivec2(resolution)
+           && (flags_ & FrameBuffer_alpha) == (flags & FrameBuffer_alpha);
 }
 
 void FrameBuffer::resize(glm::vec3 res)

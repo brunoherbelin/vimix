@@ -98,8 +98,10 @@ void CloneSource::render()
     if ( renderbuffer_ == nullptr )
         init();
     else {
-        // render filter image
-        filter_->draw( origin_->frame() );
+        // render filter image, only if origin is ready
+        // (keep last filtered image while origin is re-initialized, e.g. its frame buffer replaced)
+        if ( origin_->ready() )
+            filter_->draw( origin_->frame() );
 
         // ensure correct output texture is displayed (could have changed if filter changed)
         texturesurface_->setTextureIndex( filter_->texture() );

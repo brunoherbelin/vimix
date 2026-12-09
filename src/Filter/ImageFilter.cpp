@@ -440,13 +440,12 @@ void ImageFilter::draw (FrameBuffer *input)
 {
     bool forced = false;
 
-    // if input changed (typically on first draw)
-    if (input_ != input || buffers_.first == nullptr || buffers_.second == nullptr) {
+    // if input changed (typically on first draw), or its format changed
+    // (input frame buffer can be resized or replaced by another one at the same address)
+    if (input_ != input || buffers_.first == nullptr || buffers_.second == nullptr
+        || !buffers_.first->hasFormat(input->resolution(), input->flags()) ) {
         // keep reference to input framebuffer
         input_ = input;
-        // create first-pass surface and shader, taking as texture the input framebuffer
-        surfaces_.first->setTextureIndex( input_->texture() );
-        shaders_.first->secondary_texture = input_->texture();
         // (re)create framebuffer for result of first-pass
         if (buffers_.first != nullptr)
             delete buffers_.first;
@@ -454,9 +453,6 @@ void ImageFilter::draw (FrameBuffer *input)
         buffers_.first = new FrameBuffer( input_->resolution(), input_->flags() );
         // enforce framebuffer if first-pass is created now, filled with input framebuffer
         input_->blit( buffers_.first );
-        // create second-pass surface and shader, taking as texture the first-pass framebuffer
-        surfaces_.second->setTextureIndex( buffers_.first->texture() );
-        shaders_.second->secondary_texture = input_->texture();
         // (re)create framebuffer for result of second-pass
         if (buffers_.second != nullptr)
             delete buffers_.second;
@@ -469,6 +465,12 @@ void ImageFilter::draw (FrameBuffer *input)
 
     if ( enabled() || forced )
     {
+        // set textures at every draw: texture of input framebuffer can change without
+        // change of input (e.g. created at first render of input, or input re-allocated)
+        surfaces_.first->setTextureIndex( input_->texture() );
+        shaders_.first->secondary_texture = input_->texture();
+        shaders_.second->secondary_texture = input_->texture();
+
         // FIRST PASS
 
         // loop over sampler2D uniforms to bind textures 
@@ -490,6 +492,8 @@ void ImageFilter::draw (FrameBuffer *input)
 
         // SECOND PASS
         if ( program_.isTwoPass() ) {
+            // second-pass surface takes as texture the first-pass framebuffer
+            surfaces_.second->setTextureIndex( buffers_.first->texture() );
             // render filtered surface from first pass into frame buffer
             if ( buffers_.second->begin() ) {
                 surfaces_.second->draw(glm::identity<glm::mat4>(), buffers_.second->projection());
@@ -788,39 +792,36 @@ void ResampleFilter::draw (FrameBuffer *input)
     if (factor_ == RESAMPLE_INVALID)
         setFactor( RESAMPLE_DOUBLE );
 
-    // if input changed (typically on first draw)
-    if (input_ != input) {
+    // first-pass resolution depending on resample factor
+    glm::vec3 res = input->resolution();
+    switch (factor_) {
+    case RESAMPLE_DOUBLE:
+        res *= 2.;
+        break;
+    case RESAMPLE_HALF:
+    case RESAMPLE_QUARTER:
+        res /= 2.;
+        break;
+    default:
+    case RESAMPLE_INVALID:
+        break;
+    }
+
+    // if input changed (typically on first draw), or its format changed
+    // (input frame buffer can be resized or replaced by another one at the same address)
+    if (input_ != input || buffers_.first == nullptr || buffers_.second == nullptr
+        || !buffers_.first->hasFormat(res, input->flags()) ) {
         // keep reference to input framebuffer
         input_ = input;
 
-        // create first-pass surface and shader, taking as texture the input framebuffer
-        surfaces_.first->setTextureIndex( input_->texture() );
-        shaders_.first->secondary_texture = input_->texture();
         // (re)create framebuffer for result of first-pass
         if (buffers_.first != nullptr)
             delete buffers_.first;
-        // set resolution depending on resample factor
-        glm::vec3 res = input_->resolution();
-        switch (factor_) {
-        case RESAMPLE_DOUBLE:
-            res *= 2.;
-            break;
-        case RESAMPLE_HALF:
-        case RESAMPLE_QUARTER:
-            res /= 2.;
-            break;
-        default:
-        case RESAMPLE_INVALID:
-            break;
-        }
         buffers_.first = new FrameBuffer( res, input_->flags() );
         // enforce framebuffer if first-pass is created now, filled with input framebuffer
         input_->blit( buffers_.first );
 
         // SECOND PASS for QUARTER resolution (divide by 2 after first pass divide by 2)
-        // create second-pass surface and shader, taking as texture the first-pass framebuffer
-        surfaces_.second->setTextureIndex( buffers_.first->texture() );
-        shaders_.second->secondary_texture = input_->texture();
         // (re)create framebuffer for result of second-pass
         if (buffers_.second != nullptr)
             delete buffers_.second;
@@ -832,6 +833,12 @@ void ResampleFilter::draw (FrameBuffer *input)
 
     if ( enabled() || forced )
     {
+        // set textures at every draw: texture of input framebuffer can change without
+        // change of input (e.g. created at first render of input, or input re-allocated)
+        surfaces_.first->setTextureIndex( input_->texture() );
+        shaders_.first->secondary_texture = input_->texture();
+        shaders_.second->secondary_texture = input_->texture();
+
         // FIRST PASS
         // render input surface into frame buffer
         if ( buffers_.first->begin() ) {
@@ -841,6 +848,8 @@ void ResampleFilter::draw (FrameBuffer *input)
 
         // SECOND PASS
         if ( program().isTwoPass() ) {
+            // second-pass surface takes as texture the first-pass framebuffer
+            surfaces_.second->setTextureIndex( buffers_.first->texture() );
             // render filtered surface from first pass into frame buffer
             if ( buffers_.second->begin() ) {
                 surfaces_.second->draw(glm::identity<glm::mat4>(), buffers_.second->projection());
@@ -932,13 +941,12 @@ void BlurFilter::draw (FrameBuffer *input)
     if (method_ == BLUR_INVALID)
         setMethod( BLUR_GAUSSIAN );
 
-    // if input changed (typically on first draw)
-    if (input_ != input || buffers_.first == nullptr || buffers_.second == nullptr) {
+    // if input changed (typically on first draw), or its format changed
+    // (input frame buffer can be resized or replaced by another one at the same address)
+    if (input_ != input || buffers_.first == nullptr || buffers_.second == nullptr
+        || mipmap_buffer_ == nullptr || !mipmap_buffer_->hasFormat(input->resolution(), input->flags()) ) {
         // keep reference to input framebuffer
         input_ = input;
-
-        // create zero-pass surface taking as texture the input framebuffer
-        mipmap_surface_->setTextureIndex( input_->texture() );
 
         // FBO with mipmapping
         // (re)create framebuffer for mipmapped input
@@ -949,9 +957,6 @@ void BlurFilter::draw (FrameBuffer *input)
         // enforce framebuffer created now, filled with input framebuffer
         input_->blit( mipmap_buffer_ );
 
-        // create first-pass surface and shader, taking as texture the input framebuffer
-        surfaces_.first->setTextureIndex( mipmap_buffer_->texture() );
-        shaders_.first->secondary_texture = input_->texture();
         // (re)create framebuffer for result of first-pass
         if (buffers_.first != nullptr)
             delete buffers_.first;
@@ -959,9 +964,6 @@ void BlurFilter::draw (FrameBuffer *input)
         // enforce framebuffer of first-pass is created now, filled with input framebuffer
         mipmap_buffer_->blit( buffers_.first );
 
-        // create second-pass surface and shader, taking as texture the first-pass framebuffer
-        surfaces_.second->setTextureIndex( buffers_.first->texture() );
-        shaders_.second->secondary_texture = input_->texture();
         // (re)create framebuffer for result of second-pass
         if (buffers_.second != nullptr)
             delete buffers_.second;
@@ -972,14 +974,22 @@ void BlurFilter::draw (FrameBuffer *input)
 
     if ( enabled() || forced )
     {
+        // set textures at every draw: texture of input framebuffer can change without
+        // change of input (e.g. created at first render of input, or input re-allocated)
+        mipmap_surface_->setTextureIndex( input_->texture() );
+        shaders_.first->secondary_texture = input_->texture();
+        shaders_.second->secondary_texture = input_->texture();
+
         // ZERO PASS
         // render input surface into frame buffer with Mipmapping (Levels of Details)
-        mipmap_buffer_->begin();
-        mipmap_surface_->draw(glm::identity<glm::mat4>(), mipmap_buffer_->projection());
-        mipmap_buffer_->end();
+        if ( mipmap_buffer_->begin() ) {
+            mipmap_surface_->draw(glm::identity<glm::mat4>(), mipmap_buffer_->projection());
+            mipmap_buffer_->end();
+        }
 
         // FIRST PASS
         // render mipmapped texture into frame buffer
+        surfaces_.first->setTextureIndex( mipmap_buffer_->texture() );
         if ( buffers_.first->begin() ) {
             surfaces_.first->draw(glm::identity<glm::mat4>(), buffers_.first->projection());
             buffers_.first->end();
@@ -987,6 +997,8 @@ void BlurFilter::draw (FrameBuffer *input)
 
         // SECOND PASS
         if ( program().isTwoPass() ) {
+            // second-pass surface takes as texture the first-pass framebuffer
+            surfaces_.second->setTextureIndex( buffers_.first->texture() );
             // render filtered surface from first pass into frame buffer
             if ( buffers_.second->begin() ) {
                 surfaces_.second->draw(glm::identity<glm::mat4>(), buffers_.second->projection());

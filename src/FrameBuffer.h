@@ -100,6 +100,8 @@ public:
     // internal pixel format
     inline uint opengl_id() const { return framebufferid_; }
     inline FrameBufferFlags flags() const { return flags_; }
+    // true if the frame buffer has this resolution and the same alpha channel as these flags
+    bool hasFormat(glm::vec3 resolution, FrameBufferFlags flags) const;
 
     // true when the frame buffer is allocated and can be drawn into
     inline bool isValid() const { return framebufferid_ > 0; }
