@@ -77,6 +77,8 @@
 #endif
 
 #define CONTROL_OSC_MSG "OSC: "
+// gamepad sticks do not rest exactly at 0 (often up to 0.1)
+#define GAMEPAD_AXIS_DEADZONE 0.15f
 
 //bool  Control::input_active[INPUT_MAX]{};
 //float Control::input_values[INPUT_MAX]{};
@@ -710,8 +712,11 @@ void Control::readGamepad(int glfw_id, uint first_button, uint first_axis)
         const float *state_axis = glfwGetJoystickAxes(glfw_id, &num_axis);
         input_access_.lock();
         for (int a = 0; a < MIN(num_axis, INPUT_GAMEPAD_1_COUNT_AXIS); ++a) {
-            input_active[first_axis + a] = ABS(state_axis[a]) > 0.02 ? true : false;
-            input_values[first_axis + a] = state_axis[a];
+            // active out of the dead zone, with value rescaled to start from 0 at its limit
+            const float v = ABS(state_axis[a]);
+            input_active[first_axis + a] = v > GAMEPAD_AXIS_DEADZONE;
+            input_values[first_axis + a] = v > GAMEPAD_AXIS_DEADZONE ?
+                        SIGN(state_axis[a]) * (v - GAMEPAD_AXIS_DEADZONE) / (1.f - GAMEPAD_AXIS_DEADZONE) : 0.f;
         }
         input_access_.unlock();
     }
@@ -2152,6 +2157,13 @@ float Control::inputValue (uint id)
     input_access_.unlock();
 
     return ret;
+}
+
+bool Control::inputAnalog (uint id)
+{
+    return ( id >= INPUT_GAMEPAD_1_FIRST_AXIS && id <= INPUT_GAMEPAD_1_LAST_AXIS ) ||
+           ( id >= INPUT_GAMEPAD_2_FIRST_AXIS && id <= INPUT_GAMEPAD_2_LAST_AXIS ) ||
+           ( id >= INPUT_MULTITOUCH_FIRST && id < INPUT_MULTITOUCH_FIRST + INPUT_MULTITOUCH_COUNT );
 }
 
 std::string Control::inputLabel(uint id)

@@ -1865,6 +1865,9 @@ void InputMappingWindow::Render()
                     ImGui::SameLine(0, IMGUI_SAME_LINE);
                     ImGui::SetNextItemWidth(w);
                     uint type = ComboSelectCallback( callback->type(), kind.imageprocessing, kind.mediaplayer, kind.kinetic );
+                    // analog input (e.g. gamepad axis) acting proportionally
+                    if (ImGui::IsItemHovered() && Control::inputAnalog(current_input_) && callback->proportional() && !kind.kinetic)
+                        ImGuiToolkit::ToolTip("Variable input\nValue is multiplied by the input strength (e.g., gamepad axis)");
                     if (type == SourceCallback::CALLBACK_INVALID) {
                         // remove previous callback
                         S->inputCallbacks()->remove(callback);

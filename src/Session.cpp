@@ -191,6 +191,16 @@ void Session::update(float dt)
         // if the model is valid and the target variant was filled
         if ( k->second.model_ != nullptr && targetValid(k->second.target_) ) {
 
+            // generate a new callback from the model for the source,
+            // with value multiplyer from input, and add it to the source
+            auto call = [&](Source *s, float value, float delay) {
+                SourceCallback *forward = k->second.model_->clone();
+                forward->multiply( value );
+                forward->delay( delay );
+                s->call( forward );
+                return forward;
+            };
+
             // if the value referenced as pressed changed state
             if ( input_active != k->second.active_ ) {
 
@@ -205,17 +215,13 @@ void Session::update(float dt)
                     }
                     // 2. Case of target as sources (a source, a batch, or the current source)
                     else {
+                        k->second.value_ = Control::manager().inputValue(k->first);
                         // Add callback to all sources of the target
                         SourceList targets = targetSources(k->second.target_, this);
                         for (Source *s : targets) {
-                            // generate a new callback from the model
-                            SourceCallback *forward = k->second.model_->clone();
-                            // apply value multiplyer from input
-                            forward->multiply( Control::manager().inputValue(k->first) );
-                            // add delay
-                            forward->delay( Metronome::manager().timeToSync( input_callbacks_.synchrony(k->first) ) );
-                            // add callback to source
-                            s->call( forward );
+                            // add callback to source, with delay
+                            SourceCallback *forward = call(s, k->second.value_,
+                                                           Metronome::manager().timeToSync( input_callbacks_.synchrony(k->first) ) );
                             // get the reverse of the callback (can be null)
                             SourceCallback *backward = forward->reverse(s);
                             // remember instances
@@ -251,6 +257,32 @@ void Session::update(float dt)
 
                 // remember state of callback
                 k->second.active_ = input_active;
+            }
+            // WHILE PRESSED an analog input (e.g. gamepad axis): the action follows the value of
+            // the input (not for actions synchronized to the metronome, nor kinetic targets)
+            else if ( input_active && Control::inputAnalog(k->first) && k->second.model_->proportional()
+                      && input_callbacks_.synchrony(k->first) == Metronome::SYNC_NONE
+                      && targetKinetic(k->second.target_, this) == nullptr ) {
+
+                const float value = Control::manager().inputValue(k->first);
+                if ( ABS(value - k->second.value_) > 0.01f ) {
+                    k->second.value_ = value;
+                    SourceList targets = targetSources(k->second.target_, this);
+                    for (Source *s : targets) {
+                        auto instance = k->second.instances_.find(s->id());
+                        // replace the instance previously called on that source
+                        if ( instance != k->second.instances_.end() ) {
+                            s->finish( instance->second.first );
+                            // keep the reverse: state before the input was pressed
+                            instance->second.first = call(s, value, 0.f);
+                        }
+                        // new source in the target
+                        else {
+                            SourceCallback *forward = call(s, value, 0.f);
+                            k->second.instances_[s->id()] = {forward, forward->reverse(s)};
+                        }
+                    }
+                }
             }
         }
     }

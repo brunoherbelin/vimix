@@ -162,6 +162,8 @@ public:
     bool  inputActive (uint id);
     float inputValue  (uint id);
     float inputDelay  (uint id);
+    // true for inputs giving a continuous value (gamepad axis, multitouch)
+    static bool inputAnalog (uint id);
     static std::string inputLabel(uint id);
     static int layoutKey(int key);
 

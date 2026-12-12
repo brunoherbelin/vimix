@@ -20,6 +20,8 @@ vimix is the successor for GLMixer - https://sourceforge.net/projects/glmixer/
 
 See [Vimix community documentation](https://brunoherbelin.github.io/vimix-docs/)
 
+Browse the [Wiki](https://github.com/brunoherbelin/vimix/wiki) and the [Video tutorials](https://github.com/brunoherbelin/vimix/wiki/Video-tutorials)
+
 # License
 
 GPL-3.0-or-later
@@ -69,4 +71,3 @@ On Windows, a single script downloads a private toolchain into the clone and bui
 For linux, it is simpler to build a flatpak package of the latest beta version. Detailed instructions are [here](https://github.com/brunoherbelin/vimix/tree/master/flatpak);
 
     flatpak-builder --user --install --from-git=https://github.com/brunoherbelin/vimix.git --from-git-branch=beta --delete-build-dirs --force-clean build flatpak/io.github.brunoherbelin.Vimix.json
-

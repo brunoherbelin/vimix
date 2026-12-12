@@ -70,6 +70,8 @@ public:
 
     virtual void update (Source *, float);
     virtual void multiply (float) {}
+    // true if multiply() scales the action by a value (e.g. the value of a gamepad axis)
+    virtual bool proportional () const { return false; }
     virtual SourceCallback *clone () const = 0;
     virtual SourceCallback *reverse (Source *) const { return nullptr; }
     virtual CallbackType type () const { return CALLBACK_GENERIC; }
@@ -130,6 +132,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     SourceCallback *reverse(Source *s) const override;
     void accept (Visitor& v) override;
@@ -153,6 +156,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     SourceCallback *reverse(Source *s) const override;
     CallbackType type () const override { return CALLBACK_ALPHA; }
@@ -175,6 +179,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone() const override;
     CallbackType type () const override { return CALLBACK_LOOM; }
     void accept (Visitor& v) override;
@@ -211,6 +216,7 @@ public:
 
     void update (Source *s, float dt) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     SourceCallback *reverse(Source *s) const override;
     CallbackType type () const override { return CALLBACK_DEPTH; }
@@ -377,6 +383,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     CallbackType type () const override { return CALLBACK_GRAB; }
     void accept (Visitor& v) override;
@@ -397,6 +404,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     CallbackType type () const override { return CALLBACK_RESIZE; }
     void accept (Visitor& v) override;
@@ -417,6 +425,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     CallbackType type () const override { return CALLBACK_TURN; }
     void accept (Visitor& v) override;
@@ -501,6 +510,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     SourceCallback *reverse(Source *s) const override;
     CallbackType type () const override { return CALLBACK_GAMMA; }
@@ -549,6 +559,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     CallbackType type () const override { return CALLBACK_FILTER; }
     void accept (Visitor& v) override;
@@ -573,6 +584,7 @@ public:
 
     void update (Source *s, float) override;
     void multiply (float factor) override;
+    bool proportional () const override { return true; }
     SourceCallback *clone () const override;
     CallbackType type () const override { return CALLBACK_UNIFORM; }
     bool overrides (const SourceCallback &other) const override;

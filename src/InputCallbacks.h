@@ -46,8 +46,11 @@ public:
         Target target_;
         // state of a kinetic target before the action, to revert (see kineticCall)
         int kinetic_reverse_;
+        // value of the input applied to the instances (see Control::inputAnalog)
+        float value_;
         Assignment() {
             active_ = false;
+            value_  = 0.f;
             model_   = nullptr;
             target_  = target::Unset{};
             kinetic_reverse_ = KINETIC_NONE;
