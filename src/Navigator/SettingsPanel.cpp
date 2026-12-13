@@ -548,7 +548,6 @@ void SettingsPanel::Render()
         static bool gpu = Settings::application.render.gpu_decoding;
         static bool audio = Settings::application.accept_audio;
         static bool x11 = Settings::application.render.x11;
-        static bool media_keys = Settings::application.media_keys;
         bool change = false;
         // hardware support deserves more explanation
         std::pair<int, int> icon_index = gpu ? std::make_pair(ICON_VI_GPU) : std::make_pair(ICON_VI_GPU_OFF);
@@ -569,10 +568,11 @@ void SettingsPanel::Render()
 #ifdef LINUX
         // remote control by the desktop (MPRIS)
         ImGuiToolkit::Indication("If enabled, the media keys and the media controls of the desktop "
-                                 "are linked to the playback of current media (e.g., play/pause key).",
+                                 "control vimix in Presentation and Snapshots views (play/pause, "
+                                 "previous / next session or snapshot).",
                                  ICON_VI_DESKTOP_MEDIA);
         ImGui::SameLine(0);
-        change |= ImGuiToolkit::ButtonSwitch( "Desktop Media control", &media_keys);
+        ImGuiToolkit::ButtonSwitch( "Desktop Media control", &Settings::application.media_keys);
 
         // choice of X11 (XWayland) instead of native Wayland, only in a Wayland session
         // where X11 is also available (e.g. not in a flatpak without X11 socket)
@@ -587,8 +587,7 @@ void SettingsPanel::Render()
         if (change) {
             need_restart = ( gpu != Settings::application.render.gpu_decoding ||
                     audio != Settings::application.accept_audio ||
-                    x11 != Settings::application.render.x11 ||
-                    media_keys != Settings::application.media_keys );
+                    x11 != Settings::application.render.x11 );
         }
 
         if (need_restart) {
@@ -597,7 +596,6 @@ void SettingsPanel::Render()
                 Settings::application.render.gpu_decoding = gpu;
                 Settings::application.accept_audio = audio;
                 Settings::application.render.x11 = x11;
-                Settings::application.media_keys = media_keys;
                 if (UserInterface::manager().TryClose())
                     Rendering::manager().close();
             }

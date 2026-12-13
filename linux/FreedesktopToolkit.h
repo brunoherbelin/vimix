@@ -74,6 +74,7 @@ int settingInt(const std::string &ns, const std::string &key, int default_value 
 // desktop control vimix: media keys, media controls of GNOME or KDE, playerctl.
 // Requests of the desktop are queued as commands, to be executed by the
 // application in its main loop; the application informs of its state.
+// The player is shown by the desktop only between start and stop.
 //
 
 enum MprisAction {
@@ -96,16 +97,24 @@ struct MprisCommand
 struct MprisState
 {
     bool playing = false;
-    std::string title;          // name of what is played
-    std::string artist;         // shown as artist (e.g. name of the media file)
+    std::string title;          // name of what is played (e.g. name of the media file)
+    std::string artist;         // shown as artist (e.g. name of the session file)
     bool seekable = false;      // true if position and duration are known
     int64_t position = 0;       // microseconds
     int64_t duration = 0;       // microseconds
 };
 
 // publish vimix on the session bus; desktop_entry is the name of the desktop
-// file without extension (for its icon and name)
-void mprisStart(const std::string &identity, const std::string &desktop_entry);
+// file without extension (for its icon and name); art_file is the full path of
+// an image shown as cover art (none if empty)
+void mprisStart(const std::string &identity, const std::string &desktop_entry,
+                const std::string &art_file = "");
+
+// withdraw vimix from the session bus (the desktop does not show it anymore)
+void mprisStop();
+
+// true between start and stop
+bool mprisActive();
 
 // get the next command requested by the desktop; false if there is none
 bool mprisCommand(MprisCommand &command);

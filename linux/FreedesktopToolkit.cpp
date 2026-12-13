@@ -576,17 +576,22 @@ static const char mpris_xml[] =
     "  </interface>"
     "</node>";
 
-// state of the MPRIS service; identity and desktop entry are set before start,
-// commands and state are accessed by both threads (under lock)
+// state of the MPRIS service; identity, desktop entry and art are set before start,
+// commands and state are accessed by both threads (under lock), registration ids
+// are used only in the portal thread
 struct Mpris
 {
     std::string identity;
     std::string desktop_entry;
+    std::string art_url;
     std::atomic<bool> started{false};
 
     std::mutex access;
     std::deque<MprisCommand> commands;
     MprisState state;
+
+    std::vector<guint> objects;
+    guint owner = 0;
 };
 
 static Mpris mpris_;
@@ -677,6 +682,8 @@ static GVariant *mpris_property(const std::string &interface, const std::string 
             const gchar *artists[] = { mpris_.state.artist.c_str(), nullptr };
             g_variant_builder_add(&builder, "{sv}", "xesam:artist", g_variant_new_strv(artists, 1));
         }
+        if (!mpris_.art_url.empty())
+            g_variant_builder_add(&builder, "{sv}", "mpris:artUrl", g_variant_new_string(mpris_.art_url.c_str()));
         if (mpris_.state.seekable && mpris_.state.duration > 0)
             g_variant_builder_add(&builder, "{sv}", "mpris:length", g_variant_new_int64(mpris_.state.duration));
         return g_variant_builder_end(&builder);
@@ -710,7 +717,8 @@ static void mpris_emit_changed(const std::vector<std::string> &names)
                                   nullptr);
 }
 
-void mprisStart(const std::string &identity, const std::string &desktop_entry)
+void mprisStart(const std::string &identity, const std::string &desktop_entry,
+                const std::string &art_file)
 {
     if (mpris_.started)
         return;
@@ -720,6 +728,20 @@ void mprisStart(const std::string &identity, const std::string &desktop_entry)
 
     mpris_.identity = identity;
     mpris_.desktop_entry = desktop_entry;
+    mpris_.art_url.clear();
+    if (!art_file.empty()) {
+        gchar *uri = g_filename_to_uri(art_file.c_str(), nullptr, nullptr);
+        if (uri) {
+            mpris_.art_url = uri;
+            g_free(uri);
+        }
+    }
+    {
+        // start from an empty state (e.g. after stop)
+        std::lock_guard<std::mutex> lock(mpris_.access);
+        mpris_.commands.clear();
+        mpris_.state = MprisState();
+    }
     mpris_.started = true;
 
     invoke([]() {
@@ -731,17 +753,20 @@ void mprisStart(const std::string &identity, const std::string &desktop_entry)
             return;
         }
         for (int i = 0; node->interfaces[i] != nullptr; ++i) {
-            if (g_dbus_connection_register_object(portal_.bus, MPRIS_PATH, node->interfaces[i],
-                                                  &mpris_vtable, nullptr, nullptr, &error) == 0) {
+            guint id = g_dbus_connection_register_object(portal_.bus, MPRIS_PATH, node->interfaces[i],
+                                                         &mpris_vtable, nullptr, nullptr, &error);
+            if (id == 0) {
                 g_printerr("MPRIS: %s\n", error->message);
                 g_clear_error(&error);
             }
+            else
+                mpris_.objects.push_back(id);
         }
         g_dbus_node_info_unref(node);
 
         // bus name after the desktop entry
         const std::string name = MPRIS_BUS_NAME + mpris_.desktop_entry;
-        g_bus_own_name_on_connection(portal_.bus, name.c_str(), G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
+        mpris_.owner = g_bus_own_name_on_connection(portal_.bus, name.c_str(), G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
             [](GDBusConnection *, const gchar *name, gpointer) {
 #ifdef FREEDESKTOPTOOLKIT_DEBUG
                 g_printerr("MPRIS: serving %s\n", name);
@@ -755,6 +780,28 @@ void mprisStart(const std::string &identity, const std::string &desktop_entry)
             },
             nullptr, nullptr);
     });
+}
+
+void mprisStop()
+{
+    if (!mpris_.started)
+        return;
+    mpris_.started = false;
+
+    // releasing the name removes the player from the desktop
+    invoke([]() {
+        if (mpris_.owner > 0)
+            g_bus_unown_name(mpris_.owner);
+        mpris_.owner = 0;
+        for (guint id : mpris_.objects)
+            g_dbus_connection_unregister_object(portal_.bus, id);
+        mpris_.objects.clear();
+    });
+}
+
+bool mprisActive()
+{
+    return mpris_.started;
 }
 
 bool mprisCommand(MprisCommand &command)

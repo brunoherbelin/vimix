@@ -41,6 +41,9 @@ public:
     virtual void open(int i) = 0;
     // finish any transition, free the list and restore workspace
     virtual void leave(bool restore_workspace = true) = 0;
+    // name of the current item (empty if none), and of the list
+    std::string currentLabel() const { return current_ < 0 || current_ >= (int) items_.size() ? "" : label(current_); }
+    std::string listTitle() const { return title(); }
 
 protected:
     // the list is being changed (no navigation)
