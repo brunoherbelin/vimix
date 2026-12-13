@@ -321,6 +321,10 @@ MediaInfo MediaPlayer::UriDiscoverer(const std::string &uri)
                                 if (container)
                                     g_free(container);
                             }
+                            // Very short GIF (less than 200 ms) is considered a still image
+                            if ( !video_stream_info.isimage && video_stream_info.end <= 200 * GST_MSECOND &&
+                                 video_stream_info.codec_name.rfind("image/gst-libav-gif", 0) == 0 )
+                                video_stream_info.isimage = true;
                             // exit loop
                             // inform that it succeeded
                             video_stream_info.valid = true;
@@ -711,7 +715,7 @@ void MediaPlayer::execute_open()
     setupPipeline();
 
     // hack to compensate for lack of PTS in gif animations
-    if (media_.codec_name.compare("image/gst-libav-gif") == 0) {
+    if (media_.codec_name.compare("image/gst-libav-gif") == 0 && !media_.isimage) {
         media_.codec_name = "GIF";
         video_filter_ = "videorate rate=1.0";
         video_filter_available_ = false;
