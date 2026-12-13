@@ -189,10 +189,10 @@ void Control::RequestListener::ProcessMessage( const osc::ReceivedMessage& m,
                     Control::manager().sendOutputStatus(remoteEndpoint);
                 }
             }
-            // Multitouch target: user input on 'Multitouch' tab
-            else if ( target.compare(OSC_MULTITOUCH) == 0 )
+            // Trigger target: input of the input mapping, e.g. '/vimix/!9/value'
+            else if ( target.compare(0, strlen(OSC_TRIGGER), OSC_TRIGGER) == 0 )
             {
-                Control::manager().receiveMultitouchAttribute(attribute, m.ArgumentStream());
+                Control::manager().receiveTriggerAttribute(target, attribute, m.ArgumentStream());
             }
             // Session target: concerns attributes of the session
             else if ( target.compare(OSC_SESSION) == 0 )
@@ -430,15 +430,13 @@ std::string Control::RequestListener::FullMessage( const osc::ReceivedMessage& m
 
 Control::Control() : receiver_(nullptr)
 {
-    for (size_t i = 0; i < INPUT_MULTITOUCH_COUNT; ++i) {
-        multitouch_active[i] = false;
-        multitouch_values[i] = glm::vec2(0.f);
-    }
-
     for (size_t i = 0; i < INPUT_MAX; ++i) {
         input_active[i] = false;
         input_values[i] = 1.f;
     }
+    // OSC triggers start at value 0 (off); NB: timers keep value 1 (never set otherwise)
+    for (size_t i = INPUT_OSCTRIGGER_FIRST; i < INPUT_OSCTRIGGER_FIRST + INPUT_OSCTRIGGER_COUNT; ++i)
+        input_values[i] = 0.f;
 }
 
 Control::~Control()
@@ -727,19 +725,6 @@ void Control::update()
     // read both gamepads
     readGamepad(Settings::application.gamepad_1_id, INPUT_GAMEPAD_1_FIRST_BUTTON, INPUT_GAMEPAD_1_FIRST_AXIS);
     readGamepad(Settings::application.gamepad_2_id, INPUT_GAMEPAD_2_FIRST_BUTTON, INPUT_GAMEPAD_2_FIRST_AXIS);
-
-    // multitouch input needs to be cleared when no more OSC input comes in
-    for (int m = 0; m < INPUT_MULTITOUCH_COUNT; ++m) {
-        if ( multitouch_active[m] > 0 )
-            multitouch_active[m] -= 1;
-        else {
-            input_access_.lock();
-            input_active[INPUT_MULTITOUCH_FIRST + m] = false;
-            input_values[INPUT_MULTITOUCH_FIRST + m] = 0.f;
-            multitouch_values[m] = glm::vec2(0.f);
-            input_access_.unlock();
-        }
-    }
 
     // React to metronome
     uint p = (uint) Metronome::manager().phase();
@@ -1527,51 +1512,48 @@ bool Control::receiveSessionAttribute(const std::string &attribute,
     return send_feedback;
 }
 
-void Control::receiveMultitouchAttribute(const std::string &attribute,
-                        osc::ReceivedMessageArgumentStream arguments)
+void Control::receiveTriggerAttribute(const std::string &target, const std::string &attribute,
+                                     osc::ReceivedMessageArgumentStream arguments)
 {
     try {
-        // address should be in the form /vimix/multitouch/i
+        // target should be in the form /!i, with i the index of the trigger
         int t = -1;
-        if ( BaseToolkit::is_a_number(attribute.substr(1), &t) && t >= 0 && t < INPUT_MULTITOUCH_COUNT )
-        {
-            // get value inputs
-            float x = 0.f, y = 0.f;
-            if ( !arguments.Eos())
-                arguments >> x >> y >> osc::EndMessage;
-
-            input_access_.lock();
-
-            // if the touch was already pressed
-            if ( multitouch_active[t] > 0 ) {
-                // active value decreases with the distance from original press position
-                input_values[INPUT_MULTITOUCH_FIRST + t]  = 1.f - glm::distance(Control::multitouch_values[t], glm::vec2(x, y)) / M_SQRT2;
-            }
-            // first time touch is pressed
-            else {
-                // store original press position
-                multitouch_values[t] = glm::vec2(x, y);
-                // active value is 1.f at first press (full)
-                input_values[INPUT_MULTITOUCH_FIRST + t] = 1.f;
-            }
-            // keep track of button press
-            multitouch_active[t] = 3;
-            // set array of active input
-            input_active[INPUT_MULTITOUCH_FIRST + t] = true;
-
-            input_access_.unlock();
+        if ( !BaseToolkit::is_a_number(target.substr(strlen(OSC_TRIGGER)), &t) || t < 0 || t >= INPUT_OSCTRIGGER_COUNT ) {
+            Log::Info(CONTROL_OSC_MSG "Invalid trigger '%s' (index from 0 to %d).", target.c_str(), INPUT_OSCTRIGGER_COUNT - 1);
+            return;
         }
+
+        // value of the trigger
+        float value = 0.f;
+        // e.g. /vimix/!9/value f 0.3
+        if ( attribute.compare(OSC_TRIGGER_VALUE) == 0 )
+            arguments >> value >> osc::EndMessage;
+        // e.g. /vimix/!9/on : same as value 1
+        else if ( attribute.compare(OSC_TRIGGER_ON) == 0 )
+            value = 1.f;
+        // e.g. /vimix/!9/off : same as value 0
+        else if ( attribute.compare(OSC_TRIGGER_OFF) == 0 )
+            value = 0.f;
+        else {
+            Log::Info(CONTROL_OSC_MSG "Unknown attribute '%s' for trigger %s.", attribute.c_str(), target.c_str());
+            return;
+        }
+
+        // the trigger is active as long as its value is not 0
+        input_access_.lock();
+        input_values[INPUT_OSCTRIGGER_FIRST + t] = value;
+        input_active[INPUT_OSCTRIGGER_FIRST + t] = value != 0.f;
+        input_access_.unlock();
     }
     catch (osc::MissingArgumentException &e) {
-        Log::Info(CONTROL_OSC_MSG "Missing argument for attribute '%s' for target %s.", attribute.c_str(), OSC_MULTITOUCH);
+        Log::Info(CONTROL_OSC_MSG "Missing argument for attribute '%s' for trigger %s.", attribute.c_str(), target.c_str());
     }
     catch (osc::ExcessArgumentException &e) {
-        Log::Info(CONTROL_OSC_MSG "Too many arguments for attribute '%s' for target %s.", attribute.c_str(), OSC_MULTITOUCH);
+        Log::Info(CONTROL_OSC_MSG "Too many arguments for attribute '%s' for trigger %s.", attribute.c_str(), target.c_str());
     }
     catch (osc::WrongArgumentTypeException &e) {
-        Log::Info(CONTROL_OSC_MSG "Invalid argument for attribute '%s' for target %s.", attribute.c_str(), OSC_MULTITOUCH);
+        Log::Info(CONTROL_OSC_MSG "Invalid argument for attribute '%s' for trigger %s.", attribute.c_str(), target.c_str());
     }
-
 }
 
 
@@ -2163,7 +2145,7 @@ bool Control::inputAnalog (uint id)
 {
     return ( id >= INPUT_GAMEPAD_1_FIRST_AXIS && id <= INPUT_GAMEPAD_1_LAST_AXIS ) ||
            ( id >= INPUT_GAMEPAD_2_FIRST_AXIS && id <= INPUT_GAMEPAD_2_LAST_AXIS ) ||
-           ( id >= INPUT_MULTITOUCH_FIRST && id < INPUT_MULTITOUCH_FIRST + INPUT_MULTITOUCH_COUNT );
+           ( id >= INPUT_OSCTRIGGER_FIRST && id < INPUT_OSCTRIGGER_FIRST + INPUT_OSCTRIGGER_COUNT );
 }
 
 std::string Control::inputLabel(uint id)
@@ -2195,9 +2177,10 @@ std::string Control::inputLabel(uint id)
         else
             label = joystick_labels[id - INPUT_GAMEPAD_2_FIRST];
     }
-    else if ( id >= INPUT_MULTITOUCH_FIRST && id <= INPUT_MULTITOUCH_LAST )
+    else if ( id >= INPUT_OSCTRIGGER_FIRST && id <= INPUT_OSCTRIGGER_LAST )
     {
-        label = std::string( "Multitouch ") + std::to_string(id - INPUT_MULTITOUCH_FIRST);
+        // same as the OSC target of the trigger, e.g. /vimix/!3
+        label = std::string( "/vimix" OSC_TRIGGER ) + std::to_string(id - INPUT_OSCTRIGGER_FIRST);
     }
     else if ( id >= INPUT_TIMER_FIRST && id <= INPUT_TIMER_LAST )
     {

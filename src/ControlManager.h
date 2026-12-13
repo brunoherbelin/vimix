@@ -2,7 +2,7 @@
 #define CONTROL_H
 
 #include <glm/fwd.hpp>
-#include <glm/glm.hpp> 
+#include <glm/glm.hpp>
 #include <map>
 #include <string>
 #include <condition_variable>
@@ -92,7 +92,11 @@
 #define OSC_SESSION_CLOSE      "/close"
 
 #define OSC_STREAM             "/peertopeer"
-#define OSC_MULTITOUCH         "/multitouch"
+
+#define OSC_TRIGGER            "/!"
+#define OSC_TRIGGER_VALUE      "/value"
+#define OSC_TRIGGER_ON         "/on"
+#define OSC_TRIGGER_OFF        "/off"
 
 #define INPUT_UNDEFINED        0
 #define INPUT_KEYBOARD_FIRST   1
@@ -110,9 +114,9 @@
 #define INPUT_GAMEPAD_1_FIRST_AXIS    59
 #define INPUT_GAMEPAD_1_COUNT_AXIS    6
 #define INPUT_GAMEPAD_1_LAST_AXIS     64
-#define INPUT_MULTITOUCH_FIRST 65
-#define INPUT_MULTITOUCH_COUNT 16
-#define INPUT_MULTITOUCH_LAST  81
+#define INPUT_OSCTRIGGER_FIRST 65
+#define INPUT_OSCTRIGGER_COUNT 16
+#define INPUT_OSCTRIGGER_LAST  81
 #define INPUT_TIMER_FIRST      82
 #define INPUT_TIMER_LAST       114
 #define INPUT_GAMEPAD_2_FIRST   115
@@ -188,8 +192,8 @@ protected:
                             osc::ReceivedMessageArgumentStream arguments);
     bool receiveSessionAttribute(const std::string &attribute,
                             osc::ReceivedMessageArgumentStream arguments);
-    void receiveMultitouchAttribute(const std::string &attribute,
-                                    osc::ReceivedMessageArgumentStream arguments);
+    void receiveTriggerAttribute(const std::string &target, const std::string &attribute,
+                                osc::ReceivedMessageArgumentStream arguments);
     void sendSourceAttibutes(const IpEndpointName& remoteEndpoint,
                                     osc::ReceivedMessageArgumentStream arguments,
                                     std::string target, Source *s = nullptr);
@@ -222,10 +226,6 @@ private:
     bool  input_active[INPUT_MAX];
     float input_values[INPUT_MAX];
     std::mutex input_access_;
-
-    int   multitouch_active[INPUT_MULTITOUCH_COUNT];
-    glm::vec2 multitouch_values[INPUT_MULTITOUCH_COUNT];
-
 
 };
 

@@ -57,11 +57,11 @@ InputMappingWindow::InputMappingWindow() : WorkspaceWindow("InputMappingInterfac
 {
     input_mode = { ICON_FA_KEYBOARD "  Keyboard",
                    ICON_FA_CALCULATOR "   Numpad" ,
-                   ICON_FA_TABLET_ALT "   TouchOSC" ,
+                   ICON_FA_NETWORK_WIRED "  OSC Triggers" ,
                    ICON_FA_GAMEPAD "  Gamepad 1",
                    ICON_FA_CLOCK "   Timer",
                    ICON_FA_GAMEPAD "  Gamepad 2" };
-    current_input_for_mode = { INPUT_KEYBOARD_FIRST, INPUT_NUMPAD_FIRST, INPUT_MULTITOUCH_FIRST,
+    current_input_for_mode = { INPUT_KEYBOARD_FIRST, INPUT_NUMPAD_FIRST, INPUT_OSCTRIGGER_FIRST,
                                INPUT_GAMEPAD_1_FIRST, INPUT_TIMER_FIRST, INPUT_GAMEPAD_2_FIRST };
     current_input_ = current_input_for_mode[Settings::application.mapping.mode];
     show_all_inputs_ = false;
@@ -1040,7 +1040,7 @@ static uint64_t inputMode(uint id)
 {
     if (id >= INPUT_NUMPAD_FIRST && id <= INPUT_NUMPAD_LAST)
         return 1;
-    if (id >= INPUT_MULTITOUCH_FIRST && id <= INPUT_MULTITOUCH_LAST)
+    if (id >= INPUT_OSCTRIGGER_FIRST && id <= INPUT_OSCTRIGGER_LAST)
         return 2;
     if (id >= INPUT_GAMEPAD_1_FIRST && id <= INPUT_GAMEPAD_1_LAST)
         return 3;
@@ -1066,7 +1066,7 @@ static std::string inputDisplayLabel(uint id)
         label = ICON_FA_GAMEPAD " 1  " + label;
     else if (id >= INPUT_GAMEPAD_2_FIRST && id <= INPUT_GAMEPAD_2_LAST)
         label = ICON_FA_GAMEPAD " 2  " + label;
-    else if (id >= INPUT_MULTITOUCH_FIRST && id <= INPUT_MULTITOUCH_LAST)
+    else if (id >= INPUT_OSCTRIGGER_FIRST && id <= INPUT_OSCTRIGGER_LAST)
         label = ICON_FA_TABLET_ALT "  " + label;
     else if (id >= INPUT_TIMER_FIRST && id <= INPUT_TIMER_LAST)
         label = ICON_FA_CLOCK "  " + label;
@@ -1141,7 +1141,7 @@ void InputMappingWindow::Render()
         if (ImGui::BeginMenu( mode_label ))
         {
             // list modes with Gamepad 2 (mode 5) after Gamepad 1 (mode 3)
-            static const std::array< size_t, 6 > menu_order = { 0, 1, 2, 3, 5, 4 };
+            static const std::array< size_t, 6 > menu_order = { 0, 1, 3, 5, 4, 2 };
             for (size_t i : menu_order) {
                 if (ImGui::MenuItem(input_mode[i].c_str())) {
                     if (!show_all_inputs_)
@@ -1400,11 +1400,11 @@ void InputMappingWindow::Render()
 
     }
     //
-    // MULTITOUCH OSC
+    // OSC TRIGGERS
     //
     else if ( Settings::application.mapping.mode == 2 ) {
 
-        // Draw table of TouchOSC buttons
+        // Draw table of OSC triggers buttons
         ImGuiToolkit::PushFont(ImGuiToolkit::FONT_LARGE);
         ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, keyItemSpacing);
@@ -1419,8 +1419,8 @@ void InputMappingWindow::Render()
         const ImVec2 touch_bar_size = keyNumpadItemSize * ImVec2(0.65f, 0.2f);
         const ImVec2 touch_bar_pos  = keyNumpadItemSize * ImVec2(0.125f, 0.6f);
 
-        for (size_t t = 0; t < INPUT_MULTITOUCH_COUNT; ++t){
-            uint it = INPUT_MULTITOUCH_FIRST + t;
+        for (size_t t = 0; t < INPUT_OSCTRIGGER_COUNT; ++t){
+            uint it = INPUT_OSCTRIGGER_FIRST + t;
             ImVec2 pos = frame_top + keyNumpadItemSize * ImVec2( static_cast<float>(t % 4), floor(t / 4) );
 
             // draw overlay on active keys
@@ -1438,13 +1438,13 @@ void InputMappingWindow::Render()
 
             // if user clics and drags an assigned key icon...
             if (S->inputCallbacks()->assigned(it) && ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
-                ImGui::SetDragDropPayload("DND_MULTITOUCH", &it, sizeof(uint));
+                ImGui::SetDragDropPayload("DND_OSCTRIGGER", &it, sizeof(uint));
                 ImGui::Text( ICON_FA_HAND_POINT_RIGHT " %s ", Control::manager().inputLabel(it).c_str());
                 ImGui::EndDragDropSource();
             }
             // ...and drops it onto another key icon
             if (ImGui::BeginDragDropTarget()) {
-                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("DND_MULTITOUCH")) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("DND_OSCTRIGGER")) {
                     if ( payload->DataSize == sizeof(uint) ) {
                         // drop means change key of input callbacks
                         uint previous_input_key = *(const int*)payload->Data;
