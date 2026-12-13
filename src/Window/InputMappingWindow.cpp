@@ -1162,7 +1162,7 @@ void InputMappingWindow::Render()
         }
 
         // Options for current key
-        const std::string key = (current_input_ < INPUT_NUMPAD_LAST) ? "  Key " : "  ";
+        const std::string key = (current_input_ <= INPUT_NUMPAD_LAST) ? "  Key " : "  ";
         const std::string keymenu = ICON_FA_ARROW_RIGHT + key + Control::manager().inputLabel(current_input_);
         if (!show_all_inputs_ && ImGui::BeginMenu(keymenu.c_str()) )
         {
@@ -1257,7 +1257,7 @@ void InputMappingWindow::Render()
         ImGui::PushStyleColor(ImGuiCol_Text, color);
         ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiCol_Header, 0.4f));
 
-        for (uint ik = INPUT_KEYBOARD_FIRST; ik < INPUT_KEYBOARD_LAST; ++ik){
+        for (uint ik = INPUT_KEYBOARD_FIRST; ik <= INPUT_KEYBOARD_LAST; ++ik){
             int i = ik - INPUT_KEYBOARD_FIRST;
             // draw overlay on active keys
             if ( Control::manager().inputActive(ik) ) {
@@ -1419,8 +1419,8 @@ void InputMappingWindow::Render()
         const ImVec2 touch_bar_size = keyNumpadItemSize * ImVec2(0.65f, 0.2f);
         const ImVec2 touch_bar_pos  = keyNumpadItemSize * ImVec2(0.125f, 0.6f);
 
-        for (size_t t = 0; t < INPUT_OSCTRIGGER_COUNT; ++t){
-            uint it = INPUT_OSCTRIGGER_FIRST + t;
+        for (uint it = INPUT_OSCTRIGGER_FIRST; it <= INPUT_OSCTRIGGER_LAST; ++it){
+            size_t t = it - INPUT_OSCTRIGGER_FIRST;
             ImVec2 pos = frame_top + keyNumpadItemSize * ImVec2( static_cast<float>(t % 4), floor(t / 4) );
 
             // draw overlay on active keys

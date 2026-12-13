@@ -435,7 +435,7 @@ Control::Control() : receiver_(nullptr)
         input_values[i] = 1.f;
     }
     // OSC triggers start at value 0 (off); NB: timers keep value 1 (never set otherwise)
-    for (size_t i = INPUT_OSCTRIGGER_FIRST; i < INPUT_OSCTRIGGER_FIRST + INPUT_OSCTRIGGER_COUNT; ++i)
+    for (size_t i = INPUT_OSCTRIGGER_FIRST; i <= INPUT_OSCTRIGGER_LAST; ++i)
         input_values[i] = 0.f;
 }
 
@@ -699,7 +699,7 @@ void Control::readGamepad(int glfw_id, uint first_button, uint first_axis)
 
         // map to Control input array
         input_access_.lock();
-        for (int b = 0; b < MIN(num_buttons, INPUT_GAMEPAD_1_COUNT_BUTTON); ++b) {
+        for (int b = 0; b < MIN(num_buttons, INPUT_GAMEPAD_1_LAST_BUTTON - INPUT_GAMEPAD_1_FIRST_BUTTON + 1); ++b) {
             input_active[first_button + b] = state_buttons[b] == GLFW_PRESS;
             input_values[first_button + b] = state_buttons[b] == GLFW_PRESS ? 1.f : 0.f;
         }
@@ -709,7 +709,7 @@ void Control::readGamepad(int glfw_id, uint first_button, uint first_axis)
         int num_axis = 0;
         const float *state_axis = glfwGetJoystickAxes(glfw_id, &num_axis);
         input_access_.lock();
-        for (int a = 0; a < MIN(num_axis, INPUT_GAMEPAD_1_COUNT_AXIS); ++a) {
+        for (int a = 0; a < MIN(num_axis, INPUT_GAMEPAD_1_LAST_AXIS - INPUT_GAMEPAD_1_FIRST_AXIS + 1); ++a) {
             // active out of the dead zone, with value rescaled to start from 0 at its limit
             const float v = ABS(state_axis[a]);
             input_active[first_axis + a] = v > GAMEPAD_AXIS_DEADZONE;
@@ -1518,8 +1518,8 @@ void Control::receiveTriggerAttribute(const std::string &target, const std::stri
     try {
         // target should be in the form /!i, with i the index of the trigger
         int t = -1;
-        if ( !BaseToolkit::is_a_number(target.substr(strlen(OSC_TRIGGER)), &t) || t < 0 || t >= INPUT_OSCTRIGGER_COUNT ) {
-            Log::Info(CONTROL_OSC_MSG "Invalid trigger '%s' (index from 0 to %d).", target.c_str(), INPUT_OSCTRIGGER_COUNT - 1);
+        if ( !BaseToolkit::is_a_number(target.substr(strlen(OSC_TRIGGER)), &t) || t < 0 || t > INPUT_OSCTRIGGER_LAST - INPUT_OSCTRIGGER_FIRST ) {
+            Log::Info(CONTROL_OSC_MSG "Invalid trigger '%s' (index from 0 to %d).", target.c_str(), INPUT_OSCTRIGGER_LAST - INPUT_OSCTRIGGER_FIRST);
             return;
         }
 
@@ -2069,11 +2069,11 @@ void Control::keyboardCalback(GLFWwindow* w, int key, int, int action, int mods)
         if (!mods) {
             int _key = layoutKey(key);
             Control::manager().input_access_.lock();
-            if (_key >= GLFW_KEY_A && _key <= GLFW_KEY_Z) {
+            if (_key >= GLFW_KEY_A && _key <= GLFW_KEY_A + INPUT_KEYBOARD_LAST - INPUT_KEYBOARD_FIRST) {
                 Control::manager().input_active[INPUT_KEYBOARD_FIRST + _key - GLFW_KEY_A] = action > GLFW_RELEASE;
                 Control::manager().input_values[INPUT_KEYBOARD_FIRST + _key - GLFW_KEY_A] = action > GLFW_RELEASE ? 1.f : 0.f;
             }
-            else if (_key >= GLFW_KEY_KP_0 && _key <= GLFW_KEY_KP_EQUAL) {
+            else if (_key >= GLFW_KEY_KP_0 && _key <= GLFW_KEY_KP_0 + INPUT_NUMPAD_LAST - INPUT_NUMPAD_FIRST) {
                 Control::manager().input_active[INPUT_NUMPAD_FIRST + _key - GLFW_KEY_KP_0] = action > GLFW_RELEASE;
                 Control::manager().input_values[INPUT_NUMPAD_FIRST + _key - GLFW_KEY_KP_0] = action > GLFW_RELEASE ? 1.f : 0.f;
             }
@@ -2145,7 +2145,7 @@ bool Control::inputAnalog (uint id)
 {
     return ( id >= INPUT_GAMEPAD_1_FIRST_AXIS && id <= INPUT_GAMEPAD_1_LAST_AXIS ) ||
            ( id >= INPUT_GAMEPAD_2_FIRST_AXIS && id <= INPUT_GAMEPAD_2_LAST_AXIS ) ||
-           ( id >= INPUT_OSCTRIGGER_FIRST && id < INPUT_OSCTRIGGER_FIRST + INPUT_OSCTRIGGER_COUNT );
+           ( id >= INPUT_OSCTRIGGER_FIRST && id <= INPUT_OSCTRIGGER_LAST );
 }
 
 std::string Control::inputLabel(uint id)
