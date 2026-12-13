@@ -250,7 +250,8 @@ void ShaderEditWindow::Render()
     }
 
     // Render window
-    ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(510, 40), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(970, 40), ImGuiCond_FirstUseEver);
     if ( !ImGui::Begin(name_, &Settings::application.widget.shader_editor,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_MenuBar |
                           ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse))
@@ -275,8 +276,8 @@ void ShaderEditWindow::Render()
             if (ImGui::MenuItem(ICON_FA_PLUS "  New shader source"))
             {
                 glm::ivec2 res = GlmToolkit::resolutionFromDescription(Settings::application.source.ratio, Settings::application.source.res);
-                Mixer::manager().addSource ( Mixer::manager().createSourceShader(res) );   
-                UserInterface::manager().showPannel(  Mixer::manager().numSource() );                 
+                Mixer::manager().addSource ( Mixer::manager().createSourceShader(res) );
+                UserInterface::manager().showPannel(  Mixer::manager().numSource() );
             }
             if (ImGui::MenuItem(ICON_FA_SHARE_SQUARE "  Clone source & add shader",
                                 nullptr, nullptr, cs != nullptr && cs->hasImage())) {

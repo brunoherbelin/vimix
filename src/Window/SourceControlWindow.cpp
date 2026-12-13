@@ -301,8 +301,8 @@ void SourceControlWindow::Render()
 
     // constraint size
     ImGui::SetNextWindowSizeConstraints(ImVec2(min_width_, 2.f * mediaplayer_height_), ImVec2(FLT_MAX, FLT_MAX));
-    ImGui::SetNextWindowPos(ImVec2(1180, 400), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(400, 400), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(1265, 375), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(640, 470), ImGuiCond_FirstUseEver);
 
     // Window named "SourceController" at instanciation
     if ( !ImGui::Begin(name_, &Settings::application.widget.media_player,

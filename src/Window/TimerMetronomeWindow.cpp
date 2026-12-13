@@ -87,7 +87,7 @@ void TimerMetronomeWindow::Render()
     // constraint square resizing
     static ImVec2 timer_window_size_min = ImVec2(11.f * ImGui::GetTextLineHeight(), 11.f * ImGui::GetTextLineHeight());
     ImGui::SetNextWindowSizeConstraints(timer_window_size_min, timer_window_size_min * 1.5f, ImGuiToolkit::CustomConstraints::Square);
-    ImGui::SetNextWindowPos(ImVec2(600, 20), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(120, 770), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(timer_window_size_min, ImGuiCond_FirstUseEver);
 
     if ( !ImGui::Begin(name_, &Settings::application.widget.timer,

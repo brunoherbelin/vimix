@@ -47,7 +47,7 @@ struct WidgetsConfig
 
     WidgetsConfig() {
         stats = false;
-        stats_mode = 0;
+        stats_mode = 17;
         stats_corner = 1;
         logs = false;
         preview = false;
@@ -73,7 +73,7 @@ struct WidgetsConfig
         inputs_view = -1;
         source_toolbar = false;
         source_toolbar_mode = 0;
-        source_toolbar_border = -1;
+        source_toolbar_border = 3;
         pannel_always_visible = false;
     }
 };
@@ -86,7 +86,7 @@ struct WindowConfig
     bool fullscreen;
     std::string monitor;
 
-    WindowConfig() : name(APP_TITLE), x(0), y(0), w(1600), h(900),
+    WindowConfig() : name(APP_TITLE), x(0), y(0), w(1920), h(1080),
         fullscreen(false), monitor("")
     { }
 
@@ -474,9 +474,9 @@ struct Application
         pannel_settings[4] = false;
         pannel_settings[5] = false;
         pannel_source[0] = true;
-        pannel_source[1] = true;
-        pannel_source[2] = true;
-        pannel_source[3] = true;
+        pannel_source[1] = false;
+        pannel_source[2] = false;
+        pannel_source[3] = false;
         transcode_options[0] = 1;  // force_keyframes
         transcode_options[1] = 0;  // GstToolkit::H264_RT
         transcode_options[2] = 0;  // force_no_audio

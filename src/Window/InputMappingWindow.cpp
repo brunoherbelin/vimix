@@ -1067,7 +1067,7 @@ static std::string inputDisplayLabel(uint id)
     else if (id >= INPUT_GAMEPAD_2_FIRST && id <= INPUT_GAMEPAD_2_LAST)
         label = ICON_FA_GAMEPAD " 2  " + label;
     else if (id >= INPUT_OSCTRIGGER_FIRST && id <= INPUT_OSCTRIGGER_LAST)
-        label = ICON_FA_TABLET_ALT "  " + label;
+        label = ICON_FA_NETWORK_WIRED "  " + label;
     else if (id >= INPUT_TIMER_FIRST && id <= INPUT_TIMER_LAST)
         label = ICON_FA_CLOCK "  " + label;
 
@@ -1085,7 +1085,7 @@ void InputMappingWindow::Render()
     const float  fixed_height = keyLetterItemSize.y * 5.f + g.Style.WindowBorderSize + g.FontSize + g.Style.FramePadding.y * 2.0f + keyItemSpacing.y;
     const float  inputarea_width = keyLetterItemSize.x * 5.f;
 
-    ImGui::SetNextWindowPos(ImVec2(530, 600), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(510, 710), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(1000, fixed_height), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(900, fixed_height), ImVec2(FLT_MAX, fixed_height));
 

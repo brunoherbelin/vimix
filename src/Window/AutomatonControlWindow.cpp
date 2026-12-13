@@ -87,7 +87,7 @@ bool AutomatonControlWindow::Visible () const
 void AutomatonControlWindow::Render ()
 {
     const float h = ImGui::GetTextLineHeight();
-    ImGui::SetNextWindowPos(ImVec2(520, 420), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(510, 210), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(34.f * h, 20.f * h), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(24.f * h, 13.f * h), ImVec2(FLT_MAX, FLT_MAX));
 

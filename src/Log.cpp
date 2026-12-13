@@ -41,7 +41,7 @@ struct AppLog
 {
     ImGuiTextBuffer     Buf;
     ImGuiTextFilter     Filter;
-    ImVector<int>       LineOffsets; 
+    ImVector<int>       LineOffsets;
     bool                LogInTitle;
     bool                LogOSC;
 
@@ -78,7 +78,7 @@ struct AppLog
     void Draw(const char* title, bool* p_open = NULL)
     {
 
-        ImGui::SetNextWindowPos(ImVec2(440, 700), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos(ImVec2(760, 850), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(1150, 220), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(ImVec2(600, 180), ImVec2(FLT_MAX, FLT_MAX));
 
@@ -397,4 +397,3 @@ void Log::Osc(const char *fmt, ...)
         va_end(args);
     }
 }
-

@@ -1818,7 +1818,7 @@ void UserInterface::RenderLayoutManager()
     // - open   : legs 5 squares, [S]ave left of [I]con, load at st[A]rt below [I]con, and the 4 layout
     //            icons in a staircase starting in the top row, each touching the hypotenuse with its bottom-left corner
     const float square = ImGui::GetFrameHeight();
-    const float side_closed = 2.f * square;
+    const float side_closed = 1.9f * square;
     const float side_open = float(MAX_WINDOWS_LAYOUT + 1) * square;
     const ImVec2 corner(io.DisplaySize.x, 0.f);
 
@@ -2517,8 +2517,8 @@ void UserInterface::RenderMetrics(bool *p_open, int *p_mode)
     //
     // Window
     //
-    ImGui::SetNextWindowPos(ImVec2(40, 40), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(400, 300), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(110, 20), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(270, 230), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(250, 150), ImVec2(FLT_MAX, FLT_MAX));
     if ( !ImGui::Begin(MENU_METRICS, p_open,  ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoTitleBar) )
     {
@@ -2709,8 +2709,12 @@ void UserInterface::RenderDraft(bool *p_open, int* p_corner)
     ImGui::EndGroup();
 
     ImGui::SameLine(0, IMGUI_SAME_LINE);
+    ImGui::BeginGroup();
+    if(*p_corner == 1)
+        ImGui::Dummy(ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()));
     if (ImGuiToolkit::IconButton(ICON_VI_MENU_OPTIONS))
         ImGui::OpenPopup("draft_menu");
+    ImGui::EndGroup();
 
     if (ImGui::BeginPopup("draft_menu"))
     {
