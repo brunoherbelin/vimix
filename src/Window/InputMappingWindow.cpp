@@ -1609,7 +1609,8 @@ void InputMappingWindow::Render()
 
         pos = axis_top + ImVec2( 0, 2.f * axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
-        ImGuiToolkit::ValueBar(Control::manager().inputValue(first_axis+2), axis_bar_size);
+        // trigger: value in range [0 1]
+        ImGui::ProgressBar(Control::manager().inputValue(first_axis+2), axis_bar_size, "");
         ImGui::SetCursorScreenPos( pos );
         if (ImGui::Selectable("L2", S->inputCallbacks()->assignedAnywhere(first_axis+2), 0, axis_icon_size))
             current_input_ = first_axis+2;
@@ -1642,7 +1643,8 @@ void InputMappingWindow::Render()
 
         pos = axis_top + ImVec2( axis_item_size.x, 2.f * axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
-        ImGuiToolkit::ValueBar(Control::manager().inputValue(first_axis+5), axis_bar_size);
+        // trigger: value in range [0 1]
+        ImGui::ProgressBar(Control::manager().inputValue(first_axis+5), axis_bar_size, "");
         ImGui::SetCursorScreenPos( pos );
         if (ImGui::Selectable("R2", S->inputCallbacks()->assignedAnywhere(first_axis+5), 0, axis_icon_size))
             current_input_ = first_axis+5;

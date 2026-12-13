@@ -430,13 +430,12 @@ std::string Control::RequestListener::FullMessage( const osc::ReceivedMessage& m
 
 Control::Control() : receiver_(nullptr)
 {
+    // all inputs start at value 0 (off, or centered for gamepad sticks)
+    // NB: timers have value 1 (never set otherwise)
     for (size_t i = 0; i < INPUT_MAX; ++i) {
         input_active[i] = false;
-        input_values[i] = 1.f;
+        input_values[i] = (i >= INPUT_TIMER_FIRST && i <= INPUT_TIMER_LAST) ? 1.f : 0.f;
     }
-    // OSC triggers start at value 0 (off); NB: timers keep value 1 (never set otherwise)
-    for (size_t i = INPUT_OSCTRIGGER_FIRST; i <= INPUT_OSCTRIGGER_LAST; ++i)
-        input_values[i] = 0.f;
 }
 
 Control::~Control()
@@ -691,33 +690,43 @@ bool Control::init()
 
 void Control::readGamepad(int glfw_id, uint first_button, uint first_axis)
 {
-    if (glfwJoystickPresent(glfw_id) == GLFW_TRUE &&
-        glfwJoystickIsGamepad(glfw_id) == GLFW_TRUE) {
-        // read joystick buttons
-        int num_buttons = 0;
-        const unsigned char *state_buttons = glfwGetJoystickButtons(glfw_id, &num_buttons);
+    const int num_buttons = INPUT_GAMEPAD_1_LAST_BUTTON - INPUT_GAMEPAD_1_FIRST_BUTTON + 1;
+    const int num_axis    = INPUT_GAMEPAD_1_LAST_AXIS - INPUT_GAMEPAD_1_FIRST_AXIS + 1;
 
-        // map to Control input array
-        input_access_.lock();
-        for (int b = 0; b < MIN(num_buttons, INPUT_GAMEPAD_1_LAST_BUTTON - INPUT_GAMEPAD_1_FIRST_BUTTON + 1); ++b) {
-            input_active[first_button + b] = state_buttons[b] == GLFW_PRESS;
-            input_values[first_button + b] = state_buttons[b] == GLFW_PRESS ? 1.f : 0.f;
-        }
-        input_access_.unlock();
+    // read the gamepad state, in the standard layout of gamepads (see loadGamepadMappings)
+    GLFWgamepadstate state;
+    const bool present = glfwJoystickPresent(glfw_id) == GLFW_TRUE &&
+                         glfwJoystickIsGamepad(glfw_id) == GLFW_TRUE &&
+                         glfwGetGamepadState(glfw_id, &state) == GLFW_TRUE;
 
-        // read joystick axis
-        int num_axis = 0;
-        const float *state_axis = glfwGetJoystickAxes(glfw_id, &num_axis);
-        input_access_.lock();
-        for (int a = 0; a < MIN(num_axis, INPUT_GAMEPAD_1_LAST_AXIS - INPUT_GAMEPAD_1_FIRST_AXIS + 1); ++a) {
-            // active out of the dead zone, with value rescaled to start from 0 at its limit
-            const float v = ABS(state_axis[a]);
-            input_active[first_axis + a] = v > GAMEPAD_AXIS_DEADZONE;
-            input_values[first_axis + a] = v > GAMEPAD_AXIS_DEADZONE ?
-                        SIGN(state_axis[a]) * (v - GAMEPAD_AXIS_DEADZONE) / (1.f - GAMEPAD_AXIS_DEADZONE) : 0.f;
-        }
-        input_access_.unlock();
+    input_access_.lock();
+
+    // buttons, in the order of GLFW gamepad buttons (A, B, X, Y, bumpers, etc.)
+    for (int b = 0; b < num_buttons; ++b) {
+        const bool pressed = present && b <= GLFW_GAMEPAD_BUTTON_LAST && state.buttons[b] == GLFW_PRESS;
+        input_active[first_button + b] = pressed;
+        input_values[first_button + b] = pressed ? 1.f : 0.f;
     }
+
+    // axis, in the order of the input mapping: LX, LY, L2, RX, RY, R2
+    static const int glfw_axis[] = { GLFW_GAMEPAD_AXIS_LEFT_X,  GLFW_GAMEPAD_AXIS_LEFT_Y,  GLFW_GAMEPAD_AXIS_LEFT_TRIGGER,
+                                     GLFW_GAMEPAD_AXIS_RIGHT_X, GLFW_GAMEPAD_AXIS_RIGHT_Y, GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER };
+    for (int a = 0; a < num_axis; ++a) {
+        float v = 0.f;
+        if (present) {
+            v = state.axes[ glfw_axis[a] ];
+            // triggers range from -1 (released) to 1 (pressed): use range [0 1]
+            if ( glfw_axis[a] == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER || glfw_axis[a] == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER )
+                v = (v + 1.f) * 0.5f;
+        }
+        // active out of the dead zone, with value rescaled to start from 0 at its limit
+        const float av = ABS(v);
+        input_active[first_axis + a] = av > GAMEPAD_AXIS_DEADZONE;
+        input_values[first_axis + a] = av > GAMEPAD_AXIS_DEADZONE ?
+                    SIGN(v) * (av - GAMEPAD_AXIS_DEADZONE) / (1.f - GAMEPAD_AXIS_DEADZONE) : 0.f;
+    }
+
+    input_access_.unlock();
 }
 
 void Control::update()
