@@ -60,6 +60,40 @@ static bool need_hack_for_gstreamer_24()
     return Settings::application.render.gpu_decoding && nvidia_decoding;
 #endif
 }
+
+// Pad probe on the GL video sink : for system memory caps (software decoders), removes
+// the buffer pools and allocators proposed by downstream (e.g. glupload udmabuf pool)
+// in the answer to the allocation query, keeping the metas. The decoder then allocates
+// plain system memory, uploaded to GL by glupload with a raw texture upload.
+// Allocation queries for other memory types (DMABuf, GLMemory...) are left untouched.
+static GstPadProbeReturn system_memory_allocation_probe(GstPad *, GstPadProbeInfo *info, gpointer)
+{
+    GstQuery *query = GST_PAD_PROBE_INFO_QUERY(info);
+
+    // only act on allocation query, after it was answered downstream
+    if ( GST_QUERY_TYPE(query) != GST_QUERY_ALLOCATION ||
+         !(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_PULL) )
+        return GST_PAD_PROBE_OK;
+
+    // only act on system memory caps
+    GstCaps *caps = nullptr;
+    gst_query_parse_allocation(query, &caps, nullptr);
+    if ( caps == nullptr || gst_caps_is_empty(caps) )
+        return GST_PAD_PROBE_OK;
+    GstCapsFeatures *features = gst_caps_get_features(caps, 0);
+    if ( features != nullptr && !gst_caps_features_is_equal(features, GST_CAPS_FEATURES_MEMORY_SYSTEM_MEMORY) )
+        return GST_PAD_PROBE_OK;
+
+    // remove proposed pools and allocators
+    if ( gst_query_is_writable(query) ) {
+        while ( gst_query_get_n_allocation_pools(query) > 0 )
+            gst_query_remove_nth_allocation_pool(query, 0);
+        while ( gst_query_get_n_allocation_params(query) > 0 )
+            gst_query_remove_nth_allocation_param(query, 0);
+    }
+
+    return GST_PAD_PROBE_OK;
+}
 #endif
 
 MediaPlayer::MediaPlayer()
@@ -780,6 +814,14 @@ void MediaPlayer::execute_open()
             GstPad *pad = gst_element_get_static_pad(filter, "sink");
             gst_element_add_pad(video_sink, gst_ghost_pad_new("sink", pad));
             gst_object_unref(pad);
+        }
+
+        // avoid glupload udmabuf pool for system memory (see system_memory_allocation_probe)
+        GstPad *sinkpad = gst_element_get_static_pad(video_sink, "sink");
+        if (sinkpad) {
+            gst_pad_add_probe(sinkpad, GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM,
+                              system_memory_allocation_probe, nullptr, nullptr);
+            gst_object_unref(sinkpad);
         }
 
         // set playbin sink
