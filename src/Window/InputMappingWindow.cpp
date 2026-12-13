@@ -1222,22 +1222,10 @@ void InputMappingWindow::Render()
         return;
     }
 
-    // change mode if a key is pressed
-    for (uint k = INPUT_KEYBOARD_FIRST; k < INPUT_TIMER_FIRST; ++k) {
-        if (Control::manager().inputActive(k)) {
-            if (k < INPUT_NUMPAD_FIRST)
-                Settings::application.mapping.mode = 0;
-            else if (k < INPUT_GAMEPAD_1_FIRST)
-                Settings::application.mapping.mode = 1;
-            else if (k > INPUT_GAMEPAD_1_LAST_AXIS)
-                Settings::application.mapping.mode = 2;
-            else if (k < INPUT_GAMEPAD_1_FIRST_AXIS)
-                Settings::application.mapping.mode = 3;
-        }
-    }
-    for (uint k = INPUT_GAMEPAD_2_FIRST_BUTTON; k <= INPUT_GAMEPAD_2_LAST_BUTTON; ++k) {
-        if (Control::manager().inputActive(k))
-            Settings::application.mapping.mode = 5;
+    // change mode if an input is pressed (except timers)
+    for (uint k = INPUT_KEYBOARD_FIRST; k <= INPUT_GAMEPAD_2_LAST; ++k) {
+        if (inputMode(k) != 4 && Control::manager().inputActive(k))
+            Settings::application.mapping.mode = inputMode(k);
     }
 
     //
@@ -1405,8 +1393,8 @@ void InputMappingWindow::Render()
     else if ( Settings::application.mapping.mode == 2 ) {
 
         // Draw table of OSC triggers buttons
-        ImGuiToolkit::PushFont(ImGuiToolkit::FONT_LARGE);
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
+        ImGuiToolkit::PushFont(ImGuiToolkit::FONT_DEFAULT);
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.2f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, keyItemSpacing);
         ImVec4 color = ImGui::GetStyle().Colors[ImGuiCol_Header];
         color.w /= Settings::application.mapping.disabled ? 2.f : 0.9f;
@@ -1432,7 +1420,7 @@ void InputMappingWindow::Render()
 
             // draw key button
             ImGui::PushID(it);
-            if (ImGui::Selectable(" ", S->inputCallbacks()->assignedAnywhere(it), 0, keyNumpadIconSize))
+            if (ImGui::Selectable(std::to_string(t).c_str(), S->inputCallbacks()->assignedAnywhere(it), 0, keyNumpadIconSize))
                 current_input_ = it;
             ImGui::PopID();
 
@@ -1575,10 +1563,20 @@ void InputMappingWindow::Render()
         ImGui::PopStyleVar();
         ImGui::PopFont();
 
+        // set current the most active gamepad axis
+        float max_axis = 0.f;
+        for (uint a = first_axis; a <= first_axis + 5; ++a) {
+            const float v = ABS(Control::manager().inputValue(a));
+            if (Control::manager().inputActive(a) && v > max_axis) {
+                max_axis = v;
+                current_input_ = a;
+            }
+        }
+
         // Table of Gamepad Axis
         const ImVec2 axis_top = frame_top + ImVec2(0.f, 3.f * keyLetterItemSize.y);
         const ImVec2 axis_item_size(inputarea_width / 2.f, (2.f * keyLetterItemSize.y) / 3.f);
-        const ImVec2 axis_icon_size = axis_item_size - g.Style.ItemSpacing;
+        const ImVec2 axis_icon_size = axis_item_size - g.Style.ItemSpacing * 0.5f;
         const ImVec2 axis_bar_size = axis_icon_size * ImVec2(0.4f, 0.4f);
         ImVec2 axis_bar_pos(axis_icon_size.x * 0.5f, axis_icon_size.y *0.3f );
 
@@ -1597,6 +1595,8 @@ void InputMappingWindow::Render()
         // Draw frame around current gamepad axis
         if (current_input_ == first_axis)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         pos = axis_top + ImVec2( 0, axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
@@ -1606,6 +1606,8 @@ void InputMappingWindow::Render()
             current_input_ = first_axis+1;
         if (current_input_ == first_axis+1)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         pos = axis_top + ImVec2( 0, 2.f * axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
@@ -1616,6 +1618,8 @@ void InputMappingWindow::Render()
             current_input_ = first_axis+2;
         if (current_input_ == first_axis+2)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         ImGui::PopStyleVar();
 
@@ -1631,6 +1635,8 @@ void InputMappingWindow::Render()
             current_input_ = first_axis+3;
         if (current_input_ == first_axis+3)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         pos = axis_top + ImVec2( axis_item_size.x, axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
@@ -1640,6 +1646,8 @@ void InputMappingWindow::Render()
             current_input_ = first_axis+4;
         if (current_input_ == first_axis+4)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         pos = axis_top + ImVec2( axis_item_size.x, 2.f * axis_item_size.y);
         ImGui::SetCursorScreenPos( pos + axis_bar_pos);
@@ -1650,6 +1658,8 @@ void InputMappingWindow::Render()
             current_input_ = first_axis+5;
         if (current_input_ == first_axis+5)
             draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Text), 6.f, ImDrawCornerFlags_All, 3.f);
+        else
+            draw_list->AddRect(pos, pos + axis_icon_size, ImGui::GetColorU32(ImGuiCol_Button), 6.f, ImDrawCornerFlags_All, 0.1f);
 
         ImGui::PopStyleVar(2);
 
