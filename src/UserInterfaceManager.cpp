@@ -2742,6 +2742,13 @@ enum SourceToolbarFlags_
 
 void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode) {
 
+    static std::vector< std::pair<int,int> > ws_icon = { {ICON_VI_VIEWSPACE_1},
+                                                        {ICON_VI_VIEWSPACE_2},
+                                                        {ICON_VI_VIEWSPACE_3},
+                                                        {ICON_VI_VIEWSPACE_4}
+                                                    };
+    static std::vector< std::string > ws_tooltip = { "Workspace 1", "Workspace 2", "Workspace 3", "Workspace 4" };
+
     if (!p_open || !p_border || !p_mode || !Mixer::manager().session()->ready())
         return;
 
@@ -2787,13 +2794,6 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 // VIEWSPACE
                 //
                 ImGui::BeginGroup();
-                ImGui::Spacing();                // Minor additional margin to better align vertically
-                static std::vector< std::pair<int,int> > ws_icon = { {ICON_VI_VIEWSPACE_1},
-                                                                    {ICON_VI_VIEWSPACE_2},
-                                                                    {ICON_VI_VIEWSPACE_3},
-                                                                    {ICON_VI_VIEWSPACE_4}
-                                                                };
-                static std::vector< std::string > ws_tooltip = { "Workspace 1", "Workspace 2", "Workspace 3", "Workspace 4" };
 
                 int ws_index = (int) s->viewSpace();
                 bool singleviewspace = Mixer::manager().viewSpaceOnlyShown((uint) ws_index);
@@ -3017,7 +3017,7 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
 
             // Title window
             ImGui::Text( MENU_SOURCE_TOOL );
-            ImGui::SameLine(0, 2.f * ImGui::GetTextLineHeightWithSpacing());
+            ImGui::SameLine(0, 3.8f * ImGui::GetTextLineHeightWithSpacing());
             if (ImGuiToolkit::IconButton(ICON_VI_MENU_OPTIONS))
                 ImGui::OpenPopup("sourcetool_menu");
 
@@ -3028,8 +3028,32 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 Group *n = s->group(View::GEOMETRY);
                 info << s->name() << ": ";
 
-                const float sliderwidth = 6.4f * ImGui::GetTextLineHeightWithSpacing();
+                const float sliderwidth = 6.7f * ImGui::GetTextLineHeightWithSpacing();
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.f, 2.f));
+
+                //
+                // Workspace
+                //
+                static std::vector< std::tuple<int, int, std::string> > ws_items;
+                if (ws_items.empty()) {
+                    for (size_t i = 0; i < ws_icon.size(); ++i)
+                        ws_items.push_back( std::make_tuple(ws_icon[i].first, ws_icon[i].second, ws_tooltip[i]) );
+                }
+                int ws_index = (int) s->viewSpace();
+                int ws_new = ws_index;
+                ImGui::SetNextItemWidth(sliderwidth);
+                ImGuiToolkit::ComboIcon("##Workspace", &ws_new, ws_items);
+                ImGui::SameLine(0, IMGUI_SAME_LINE);
+                if (ImGuiToolkit::TextButton("Workspace"))
+                    ws_new = 0;
+                if (ws_new != ws_index) {
+                    bool singleviewspace = Mixer::manager().viewSpaceOnlyShown((uint) ws_index);
+                    Mixer::manager().setViewSpace(s, (uint) ws_new);
+                    info << "Workspace " << ws_new + 1;
+                    Action::manager().store(info.str());
+                    if ( singleviewspace )
+                        Mixer::manager().showViewSpace((uint) ws_new, true, true);
+                }
 
                 //
                 // ALPHA
@@ -3060,7 +3084,7 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 //
                 // Position X
                 v = n->translation_.x * (0.5f * out.y);
-                ImGui::SetNextItemWidth( 3.08f * ImGui::GetTextLineHeightWithSpacing() );
+                ImGui::SetNextItemWidth( (sliderwidth - IMGUI_SAME_LINE) * 0.5f );
                 if ( ImGui::DragFloat("##PosX", &v, 1.0f, -MAX_SCALE * (0.5f * out.y), MAX_SCALE * (0.5f * out.y), "%.0fpx") )  {
                     n->translation_.x = v / (0.5f * out.y);
                     s->touch();
@@ -3079,7 +3103,7 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 // Position Y
                 v = n->translation_.y * (0.5f * out.y);
                 ImGui::SameLine(0, IMGUI_SAME_LINE);
-                ImGui::SetNextItemWidth( 3.08f * ImGui::GetTextLineHeightWithSpacing() );
+                ImGui::SetNextItemWidth( (sliderwidth - IMGUI_SAME_LINE) * 0.5f );
                 if ( ImGui::DragFloat("##PosY", &v, 1.0f, -MAX_SCALE * (0.5f * out.y), MAX_SCALE * (0.5f * out.y), "%.0fpx") )  {
                     n->translation_.y = v / (0.5f * out.y);
                     s->touch();
@@ -3110,7 +3134,7 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 float ar_scale = n->scale_.x / n->scale_.y;
                 // SCALE X
                 v = n->scale_.x * ( out.y * s->frame()->aspectRatio());
-                ImGui::SetNextItemWidth( 2.7f * ImGui::GetTextLineHeightWithSpacing() );
+                ImGui::SetNextItemWidth( (sliderwidth - ImGui::GetTextLineHeight() - 3.f) * 0.5f );
                 if ( ImGui::DragFloat("##ScaleX", &v, 1.f, -MAX_SCALE * out.x, MAX_SCALE * out.x, "%.0f") ) {
                     if (v > 10.f) {
                         n->scale_.x = v / ( out.y * s->frame()->aspectRatio());
@@ -3140,7 +3164,7 @@ void UserInterface::RenderSourceToolbar(bool *p_open, int* p_border, int *p_mode
                 ImGui::SameLine(0, 0);
                 // SCALE Y
                 v = n->scale_.y * out.y ;
-                ImGui::SetNextItemWidth( 2.7f * ImGui::GetTextLineHeightWithSpacing() );
+                ImGui::SetNextItemWidth( (sliderwidth - ImGui::GetTextLineHeight() - 3.f) * 0.5f );
                 if ( ImGui::DragFloat("##ScaleY", &v, 1.f, -MAX_SCALE * out.y, MAX_SCALE * out.y, "%.0f") ) {
                     if (v > 10.f) {
                         n->scale_.y = v / out.y;
