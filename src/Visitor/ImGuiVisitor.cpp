@@ -1748,6 +1748,11 @@ void list_textures_(ImageFilter &f, std::ostringstream &oss)
                 // only sources with image can be used as texture
                 if ( !(*iter)->hasImage() )
                     continue;
+                // the source of this filter cannot be its own texture
+                ShaderSource *shs = dynamic_cast<ShaderSource *>(*iter);
+                CloneSource *cls = dynamic_cast<CloneSource *>(*iter);
+                if ( (shs && shs->filter() == &f) || (cls && cls->filter() == &f) )
+                    continue;
                 label = std::string((*iter)->initials()) + " - " + (*iter)->name();
                 if (ImGui::Selectable( label.c_str())) {
                     f.setProgramTexture(tex->first, (*iter)->id() );

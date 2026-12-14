@@ -471,6 +471,11 @@ void ImageFilter::draw (FrameBuffer *input)
         shaders_.first->secondary_texture = input_->texture();
         shaders_.second->secondary_texture = input_->texture();
 
+        // set sampler2D textures at every draw: texture of a source can change
+        // (e.g. not available when session is loaded, created at first render of source)
+        if ( !program_.textures().empty() )
+            updateTextures();
+
         // FIRST PASS
 
         // loop over sampler2D uniforms to bind textures 
@@ -640,6 +645,14 @@ void ImageFilter::updateParameters()
     shaders_.first->uniforms_ = program_.parameters();
 
     // change textures into sampler2D
+    updateTextures();
+
+    if ( program_.isTwoPass() )
+        shaders_.second->uniforms_ = program_.parameters();
+}
+
+void ImageFilter::updateTextures()
+{
     auto texturelist = program_.textures();
     if ( !texturelist.empty() ) {
         auto copy_sampler2D = shaders_.first->sampler2D_;
@@ -667,9 +680,6 @@ void ImageFilter::updateParameters()
         // no texture, clear sampler2D list
         shaders_.first->sampler2D_.clear();
     }
-
-    if ( program_.isTwoPass() )
-        shaders_.second->uniforms_ = program_.parameters();
 }
 
 void ImageFilter::setProgramParameters(const std::map< std::string, float > &parameters)
