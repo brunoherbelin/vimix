@@ -249,6 +249,17 @@ void ShaderEditWindow::Render()
         _editor.SetText(SystemToolkit::get_text_content(file_to_build_));
     }
 
+    // AUTO COLLAPSE
+    setCollapsed(current_ == nullptr);
+
+    const float h = ImGui::GetTextLineHeightWithSpacing();
+    // collapsed (no shader): height locked to its current (collapsed) value, only width can change
+    if (current_ == nullptr)
+        ImGui::SetNextWindowSizeConstraints(ImVec2(30.f * h, -1.f), ImVec2(FLT_MAX, -1.f));
+    // shader shown: minimum height to show the menu, the status line and a few lines of code
+    else
+        ImGui::SetNextWindowSizeConstraints(ImVec2(30.f * h, 10.f * h), ImVec2(FLT_MAX, FLT_MAX));
+
     // Render window
     ImGui::SetNextWindowPos(ImVec2(510, 40), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(970, 40), ImGuiCond_FirstUseEver);
@@ -259,10 +270,6 @@ void ShaderEditWindow::Render()
         ImGui::End();
         return;
     }
-
-    // AUTO COLLAPSE
-    // setCollapsed(!ImGui::IsWindowFocused() || current_ == nullptr);
-    setCollapsed(current_ == nullptr);
 
     // menu (no title bar)
     if (ImGui::BeginMenuBar())
