@@ -46,3 +46,16 @@ Full guide with screenshots: **[TouchOSC companion](https://github.com/brunoherb
 - **Triggers** page: 16 trigger pads sending `/vimix/!0/value` to `/vimix/!15/value`; assign actions to them in
   vimix with the *Input Mapping* window, in the *OSC Triggers* tab.
   Any OSC client can send the same triggers, e.g. `/vimix/!9/value f 0.3`, `/vimix/!9/on`, `/vimix/!9/off`.
+
+## vimix-osc : tester of OSC Triggers
+
+[`main.cpp`](main.cpp) is a small program (Dear ImGui) to test the **OSC Triggers** of the Input Mapping of vimix
+without a tablet: a 4 x 4 grid of buttons, where button *i* sends `/vimix/!{i}/value` (float: the value of the vertical slider at the right of the button, 0.0 to 1.0 and `1.0` by default, when pressed;
+`0.0` when released) to vimix. The top panel sets the destination (IP, Port; default `127.0.0.1:7000`;
+validate with Enter). Use **[+]** / **[-]** to add / remove destinations (1 to 5 lines):
+each button press is sent to every destination. The window is square (300 to 500 px).
+
+    cmake -S tools/osc -B build-osc && cmake --build build-osc
+    ./build-osc/vimix-osc [IP [PORT]]
+
+In vimix, open the *Input Mapping* window, select *OSC Triggers* and assign an action to a trigger.
