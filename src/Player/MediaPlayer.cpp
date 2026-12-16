@@ -96,6 +96,20 @@ static GstPadProbeReturn system_memory_allocation_probe(GstPad *, GstPadProbeInf
 }
 #endif
 
+// When playing, a gap of the timeline excludes its end: the frame at the end
+// of a gap is the first frame played after it (the jump after a gap, and the
+// loop, go to the end of the gap), as for a section [begin, end[
+static bool gap_skipped_at(const Timeline &timeline, GstClockTime t, TimeInterval &gap)
+{
+    for (const TimeInterval &g : timeline.gaps()) {
+        if (g.is_valid() && g.begin <= t && t < g.end) {
+            gap = g;
+            return true;
+        }
+    }
+    return false;
+}
+
 MediaPlayer::MediaPlayer()
 {
     // create unique id
@@ -120,6 +134,9 @@ MediaPlayer::MediaPlayer()
     video_filter_ = "";
     video_filter_available_ = true;
     position_ = GST_CLOCK_TIME_NONE;
+    segment_limit_ = GST_CLOCK_TIME_NONE;
+    display_time_ = 0;
+    hold_until_ = 0;
     loop_ = LoopMode::LOOP_REWIND;
     loop_status_ = LoopStatus::LOOP_STATUS_DEFAULT;
     fading_mode_ = FadingMode::FADING_COLOR;
@@ -488,10 +505,19 @@ MediaEvaluation MediaPlayer::UriEvaluator(const std::string &uri, std::shared_pt
                                 d->discontinuity_count++;
                             if (GST_BUFFER_FLAG_IS_SET(buf, GST_BUFFER_FLAG_CORRUPTED))
                                 d->corrupted_count++;
-                            if (d->pts_first == GST_CLOCK_TIME_NONE && GST_CLOCK_TIME_IS_VALID(pts))
-                                d->pts_first = pts;
-                            if (GST_CLOCK_TIME_IS_VALID(pts))
-                                d->pts_last = pts;
+                            // first and last frames displayed: presentation times, which are
+                            // not in the order of the buffers if there are B-frames
+                            if (GST_CLOCK_TIME_IS_VALID(buf->pts)) {
+                                const GstClockTime p = segment_stream_time(&d->segment, buf->pts);
+                                if (GST_CLOCK_TIME_IS_VALID(p))
+                                    pts = p;
+                            }
+                            if (GST_CLOCK_TIME_IS_VALID(pts)) {
+                                if (d->pts_first == GST_CLOCK_TIME_NONE || pts < d->pts_first)
+                                    d->pts_first = pts;
+                                if (d->pts_last == GST_CLOCK_TIME_NONE || pts > d->pts_last)
+                                    d->pts_last = pts;
+                            }
                             return GST_PAD_PROBE_OK;
                         },
                         ctx->data, NULL);
@@ -1179,6 +1205,9 @@ void MediaPlayer::close()
     rate_ = 1.0;
     rate_change_ = RATE_CHANGE_NONE;
     position_ = GST_CLOCK_TIME_NONE;
+    segment_limit_ = GST_CLOCK_TIME_NONE;
+    display_time_ = 0;
+    hold_until_ = 0;
     decoder_name_ = "";
 
     // cleanup eventual remaining frame memory
@@ -1778,6 +1807,11 @@ void MediaPlayer::update()
     // local variables before trying to update
     guint read_index = 0;
     bool need_loop = false;
+    bool end_of_section = false;
+    bool keep_unread = false;
+    bool displayed = false;
+    TimeInterval gap;
+    const gint64 now = g_get_monotonic_time();
 
     // locked access to current index
     index_lock_.lock();
@@ -1785,6 +1819,17 @@ void MediaPlayer::update()
     read_index = last_index_;
     // unlock access to index change
     index_lock_.unlock();
+
+    // the EOS may arrive right after the last frame: show this frame first
+    // (the EOS stays unread, for next update)
+    if (frame_[read_index].status == EOS) {
+        const guint previous_index = (read_index + N_VFRAME - 1) % N_VFRAME;
+        frame_[previous_index].access.lock();
+        if (frame_[previous_index].status != INVALID && frame_[previous_index].status != EOS
+            && frame_[previous_index].is_new)
+            read_index = previous_index;
+        frame_[previous_index].access.unlock();
+    }
 
     // lock frame while reading it
     frame_[read_index].access.lock();
@@ -1795,29 +1840,52 @@ void MediaPlayer::update()
         // is this an End-of-Stream frame ?
         if (frame_[read_index].status == EOS )
         {
-            // will execute seek command below (after unlock)
-            need_loop = true;
+            // end of the section played (the seek stopped at a gap): the jump
+            // after the gap, or the loop, is decided below (after unlock)
+            if (segment_limit_ != GST_CLOCK_TIME_NONE)
+                end_of_section = true;
+            // end of media: will execute seek command below (after unlock)
+            else
+                need_loop = true;
         }
-        // otherwise just fill non-empty SAMPLE or PREROLL
-        else if (frame_[read_index].is_new)
-        {
-            // fill the texture with the frame at reading index
-            fill_texture(read_index);
-
-            // double update for pre-roll frame and dual PBO (ensure frame is displayed now)
-            if ( (frame_[read_index].status == PREROLL || seeking_ ) && pbo_size_ > 0)
+        else {
+            // when playing, a frame in a gap of the timeline is not shown:
+            // the jump to the next section (or loop) is done below, without delay
+            if (frame_[read_index].is_new && desired_state_ == GST_STATE_PLAYING && !seeking_
+                && gap_skipped_at(timeline_, frame_[read_index].position, gap)) {
+                frame_[read_index].is_new = false;
+            }
+            // first frame after a jump at the end of a section: keep it
+            // unread until the last frame of the section is over
+            else if (frame_[read_index].is_new && now < hold_until_)
+                keep_unread = true;
+            // otherwise just fill non-empty SAMPLE or PREROLL
+            else if (frame_[read_index].is_new)
+            {
+                // fill the texture with the frame at reading index
                 fill_texture(read_index);
+                display_time_ = now;
+                hold_until_ = 0;
+                displayed = true;
 
-            // // free frame
-            // frame_[read_index].unmap();
-            frame_[read_index].is_new = false;
+                // double update for pre-roll frame and dual PBO (ensure frame is displayed now)
+                if ( (frame_[read_index].status == PREROLL || seeking_ ) && pbo_size_ > 0)
+                    fill_texture(read_index);
+
+                // // free frame
+                // frame_[read_index].unmap();
+                frame_[read_index].is_new = false;
+            }
         }
 
         // we just displayed a vframe : set position time to frame PTS
-        position_ = frame_[read_index].position;
+        // (end of section : keep position of the last frame displayed)
+        if (!keep_unread && !end_of_section)
+            position_ = frame_[read_index].position;
 
         // avoid reading it again
-        frame_[read_index].status = INVALID;
+        if (!keep_unread)
+            frame_[read_index].status = INVALID;
     }
 
     // unkock frame after reading it
@@ -1845,23 +1913,38 @@ void MediaPlayer::update()
     }
     // otherwise check for need to seek (pipeline management)
     else if (position_ != GST_CLOCK_TIME_NONE) {
-        // manage timeline:
-        TimeInterval gap;
+        // the last frame of the section (or of the media) is displayed when playing
+        // forward: jump (or loop) right away, without waiting for the EOS
+        if (displayed && desired_state_ == GST_STATE_PLAYING && rate_ > 0.0) {
+            if (segment_limit_ != GST_CLOCK_TIME_NONE)
+                end_of_section = position_ + timeline_.step() + GST_USECOND >= segment_limit_;
+            else if (timeline_.last() != GST_CLOCK_TIME_NONE)
+                need_loop = position_ >= timeline_.last();
+        }
+        // the jump (or loop) at the end is done while the last frame is shown: the
+        // first frame after it waits for the end of this one (most of its duration,
+        // the texture is shown at next rendering)
+        if (end_of_section || need_loop)
+            hold_until_ = display_time_ + frame_duration_us() * 85 / 100;
+        // manage timeline: test the position of the frame displayed, or the limit
+        // of the section played (the begin of a gap, or its end when playing backward)
+        GstClockTime t = position_;
+        if (end_of_section)
+            t = rate_ > 0.0 ? segment_limit_ : segment_limit_ - 1;
         // ensure we remain within the first to last range
-        if (( timeline_.last()  != GST_CLOCK_TIME_NONE && position_ > timeline_.last()) ||
-            ( timeline_.first() != GST_CLOCK_TIME_NONE && position_ < timeline_.first()) ) {
+        if (need_loop ||
+            ( timeline_.last()  != GST_CLOCK_TIME_NONE && t > timeline_.last()) ||
+            ( timeline_.first() != GST_CLOCK_TIME_NONE && t < timeline_.first()) ) {
             need_loop = true;
         }
         // test if position falls into a gap
-        else if (timeline_.getGapAt(position_, gap)) {
+        else if (gap_skipped_at(timeline_, t, gap)) {
             // if in a gap, seek to next section
             if (gap.is_valid()) {
                 // jump in one or the other direction
-                GstClockTime jumpPts = timeline_.step(); // round jump time to frame pts
-                if ( rate_ > 0.f )
-                    jumpPts *= ( gap.end / timeline_.step() ) + 1; // FWD: go to end of gap
-                else
-                    jumpPts *= ( gap.begin / timeline_.step() );   // BWD: go to begin of gap
+                GstClockTime jumpPts = gap.end;                   // FWD: go to end of gap
+                if ( rate_ < 0.f )                                // BWD: go to begin of gap
+                    jumpPts = timeline_.step() * ( gap.begin / timeline_.step() ); // (round to frame pts)
                 // (if not beginnig or end of timeline)
                 if (jumpPts > timeline_.first() && jumpPts < timeline_.last())
                     // seek to jump PTS time
@@ -1871,6 +1954,9 @@ void MediaPlayer::update()
                     need_loop = true;
             }
         }
+        // the gaps changed since the section started: continue playing
+        else if (end_of_section)
+            seek( rate_ > 0.0 ? t + timeline_.step() / 2 : t - timeline_.step() / 2 );
         // detect flags if playing
         else if ( isPlaying() ) {
             // check if position is flagged
@@ -1948,23 +2034,50 @@ void MediaPlayer::execute_seek_command(GstClockTime target, bool force)
         // seek with accurate timing if given target
         seek_flags |= GST_SEEK_FLAG_ACCURATE;
 
+    // play only the section of the timeline: until the beginning of the next gap
+    // (forward), or from the end of the previous gap (backward). The pipeline
+    // ends the section with an EOS when its last frame is over, so that the
+    // jump after the gap (or the loop) is done on time (see update)
+    GstClockTime limit = GST_CLOCK_TIME_NONE;
+    for (const TimeInterval &g : timeline_.gaps()) {
+        if (rate_ > 0 && g.begin > seek_pos) {
+            limit = g.begin;
+            break;
+        }
+        if (rate_ < 0 && g.end < seek_pos)
+            limit = g.end;
+    }
+
     // create seek event depending on direction
-    GstEvent *seek_event = nullptr;
-    if (rate_ > 0) {
+    auto seek_event = [&](GstClockTime l) {
         // NB: stop is 'none' (i.e. play until end) and not END-relative, which
         // parsers of audio files (e.g. mp3) refuse; SET also resets the stop
         // of a previous backward seek (NONE would keep it)
-        seek_event = gst_event_new_seek (rate_, GST_FORMAT_TIME, (GstSeekFlags) seek_flags,
-            GST_SEEK_TYPE_SET, seek_pos, GST_SEEK_TYPE_SET, GST_CLOCK_TIME_NONE);
-    }
-    else {
-        seek_event = gst_event_new_seek (rate_, GST_FORMAT_TIME, (GstSeekFlags) seek_flags,
-            GST_SEEK_TYPE_SET, 0, GST_SEEK_TYPE_SET, seek_pos);
-    }
+        if (rate_ > 0)
+            return gst_event_new_seek (rate_, GST_FORMAT_TIME, (GstSeekFlags) seek_flags,
+                GST_SEEK_TYPE_SET, seek_pos, GST_SEEK_TYPE_SET, l);
+        return gst_event_new_seek (rate_, GST_FORMAT_TIME, (GstSeekFlags) seek_flags,
+            GST_SEEK_TYPE_SET, l != GST_CLOCK_TIME_NONE ? l : 0, GST_SEEK_TYPE_SET, seek_pos);
+    };
 
     // Send the event (ASYNC)
-    if (seek_event && gst_element_send_event(pipeline_, seek_event) ) {
+    // (without limit if refused: the gaps are then managed frame by frame)
+    bool sent = gst_element_send_event(pipeline_, seek_event(limit));
+    if (!sent && limit != GST_CLOCK_TIME_NONE) {
+        limit = GST_CLOCK_TIME_NONE;
+        sent = gst_element_send_event(pipeline_, seek_event(limit));
+    }
+    if (sent) {
         seeking_ = true;
+        segment_limit_ = limit;
+
+        // an EOS not read yet is from before the seek
+        for (guint i = 0; i < N_VFRAME; ++i) {
+            frame_[i].access.lock();
+            if (frame_[i].status == EOS)
+                frame_[i].status = INVALID;
+            frame_[i].access.unlock();
+        }
 
         // moving to a new position, necessarily leaves any flag we were at
         current_flag_.reset();
@@ -2125,6 +2238,13 @@ double MediaPlayer::frameRate() const
 double MediaPlayer::updateFrameRate() const
 {
     return timecount_.frameRate();
+}
+
+gint64 MediaPlayer::frame_duration_us() const
+{
+    if (rate_ == 0.0 || timeline_.step() == GST_CLOCK_TIME_NONE)
+        return 0;
+    return (gint64) (timeline_.step() / GST_USECOND / ABS(rate_));
 }
 
 

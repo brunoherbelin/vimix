@@ -59,6 +59,7 @@
 #include "ActionManager.h"
 #include "UserInterfaceManager.h"
 #include "Transcoder.h"
+#include "MediaAnalysis.h"
 #include "Mixer.h"
 
 #include "SourceControlWindow.h"
@@ -110,7 +111,7 @@ SourceControlWindow::SourceControlWindow() : WorkspaceWindow("SourceController")
     play_toggle_request_(false), replay_request_(false), pending_(false),
     active_label_(LABEL_PLAYER_SELECTION), active_selection_(-1),
     selection_context_menu_(false), selection_mediaplayer_(nullptr), selection_target_slower_(0), selection_target_faster_(0),
-    over_navigation_(false), over_navigation_next_(false), mediaplayer_active_(nullptr), mediaplayer_edit_fading_(false), mediaplayer_set_duration_(0), mediaplayer_export_sections_(false),
+    over_navigation_(false), over_navigation_next_(false), mediaplayer_active_(nullptr), mediaplayer_edit_fading_(false), mediaplayer_set_duration_(0), mediaplayer_export_sections_(false), mediaplayer_find_cuts_loops_(false),
     mediaplayer_edit_pipeline_(false), mediaplayer_mode_(false), mediaplayer_slider_pressed_(false), mediaplayer_timeline_zoom_(1.f), mediaplayer_timeline_zoom_changed_(false),
     mediaplayer_edit_panel_(false), magnifying_glass(false)
 {
@@ -520,6 +521,10 @@ void SourceControlWindow::Render()
                                     dynamic_cast<AudioPlayer *>(mediaplayer_active_) == nullptr;
             if (ImGui::MenuItem(ICON_FA_FILE_VIDEO "   Export sections", NULL, false, can_export))
                 mediaplayer_export_sections_ = true;
+
+            // find cuts and loops in the sections between gaps
+            if (ImGui::MenuItem(ICON_FA_SEARCH_LOCATION "  Find cuts and loops", NULL, false, can_export))
+                mediaplayer_find_cuts_loops_ = true;
 
             if (ImGuiToolkit::BeginMenuIcon(ICON_VI_FADING_CURVE, " Fading curve"))
             {
@@ -3392,6 +3397,11 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     ///  Dialog to export sections of timeline
     ///
     DrawExportSectionsDialog(top, rendersize);
+
+    ////
+    ///  Dialog to find cuts and loops in the timeline
+    ///
+    DrawFindCutsLoopsDialog(top, rendersize);
 }
 
 #define LABEL_EXPORT_COPY "Copy (fast, cut at keyframes)"
@@ -3578,6 +3588,239 @@ void SourceControlWindow::DrawExportSectionsDialog(ImVec2 top, ImVec2 rendersize
             _exporter.reset();
             ImGui::CloseCurrentPopup();
         }
+        ImGui::EndPopup();
+    }
+}
+
+void SourceControlWindow::DrawFindCutsLoopsDialog(ImVec2 top, ImVec2 rendersize)
+{
+    static std::unique_ptr<MediaAnalysis> _analysis;
+    static std::string _media;
+    static bool _skip_gaps = false;
+    // an analysis estimated longer than this (s) can skip the gaps of the timeline
+    static const double _long_duration = 15.0;
+    static bool _long = false;
+    // timeline before the dialog, restored on cancel
+    static TimeIntervalSet _gaps;
+    static TimeIntervalSet _flags;
+
+    if (mediaplayer_find_cuts_loops_) {
+        // forget previous analysis, unless of the whole media and not failed
+        if (_analysis && (_media != mediaplayer_active_->filename() || _skip_gaps ||
+                          (_analysis->finished() && !_analysis->success())))
+            _analysis.reset();
+        // analyse the whole media
+        if (!_analysis) {
+            _media = mediaplayer_active_->filename();
+            _skip_gaps = false;
+            _long = false;
+            TimeIntervalSet whole;
+            whole.insert(mediaplayer_active_->timeline()->interval());
+            _analysis = std::make_unique<MediaAnalysis>(mediaplayer_active_->uri(), whole);
+            _analysis->start();
+        }
+        _gaps = mediaplayer_active_->timeline()->gaps();
+        _flags = mediaplayer_active_->timeline()->flags();
+        // open dialog (only once)
+        ImGui::OpenPopup(DIALOG_FIND_CUTS_LOOPS);
+        mediaplayer_find_cuts_loops_ = false;
+    }
+
+    // fixed width, height fitting the content (lists of cuts and loops)
+    const float dialog_width = buttons_width_ * 3.f;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(dialog_width, 0.f), ImVec2(dialog_width, FLT_MAX));
+    ImGui::SetNextWindowPos(top + rendersize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(DIALOG_FIND_CUTS_LOOPS, NULL, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        const ImVec2 pos = ImGui::GetCursorPos();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        bool close = false;
+        ImGui::Spacing();
+
+        // the media changed (or no analysis)
+        if (!_analysis || !mediaplayer_active_ || mediaplayer_active_->filename() != _media) {
+            _analysis.reset();
+            close = true;
+        }
+        // analysis ongoing
+        else if (!_analysis->finished()) {
+            ImGui::Spacing();
+            ImGui::Text(_skip_gaps ? "Analysing timeline (without gaps):" : "Analysing timeline:");
+            ImGui::Text("%s", SystemToolkit::filename(_media).c_str());
+            ImGui::Spacing();
+            ImGui::ProgressBar(_analysis->progress());
+            ImGui::Spacing();
+            ImGui::Spacing();
+            // stop the worker: closes once finished (cancelled)
+            if (ImGui::Button(ICON_FA_TIMES "  Cancel", ImVec2(area.x * 0.3f, 0)))
+                _analysis->stop();
+            // long analysis of the whole media: offer to restart on the sections of the timeline
+            // (once estimated long, stays so)
+            _long = _long || _analysis->duration() > _long_duration;
+            if (!_skip_gaps && _long && mediaplayer_active_->timeline()->numGaps() > 0) {
+                ImGui::SameLine();
+                if (ImGui::Button(ICON_FA_CUT "  Skip gaps", ImVec2(area.x * 0.3f, 0))) {
+                    _skip_gaps = true;
+                    _analysis = std::make_unique<MediaAnalysis>(mediaplayer_active_->uri(),
+                                                                mediaplayer_active_->timeline()->sections());
+                    _analysis->start();
+                }
+                if (ImGui::IsItemHovered())
+                    ImGuiToolkit::ToolTip("Restart the analysis on the selected sections of the timeline only (faster)");
+            }
+        }
+        // analysis done
+        else if (_analysis->success()) {
+            Timeline *tl = mediaplayer_active_->timeline();
+            const std::vector<GstClockTime> cuts = _analysis->cuts();
+            const std::vector<MediaAnalysis::Loop> loops = _analysis->loops();
+            const float button_width = area.x * 0.3f;
+            const float header_button_width = area.x * 0.4f;
+
+            // height of a line of the lists
+            ImGuiToolkit::PushFont(ImGuiToolkit::FONT_MONO);
+            const float line_height = ImGui::GetTextLineHeightWithSpacing();
+            ImGui::PopFont();
+
+            ///
+            /// CUTS: bookmark the first frame of each shot
+            ///
+            const bool all_flagged = std::all_of(cuts.begin(), cuts.end(),
+                                                 [tl](GstClockTime t) { return tl->isFlagged(t); });
+            ImGui::AlignTextToFramePadding();
+            ImGuiToolkit::PushFont(ImGuiToolkit::FONT_BOLD);
+            ImGui::Text(ICON_FA_MAP_MARKER_ALT "  Cuts");
+            ImGui::SameLine();
+            if (cuts.empty())
+                ImGui::TextDisabled("(none found)");
+            ImGui::PopFont();
+            ImGui::SameLine(pos.x + area.x - header_button_width);
+            ImGuiToolkit::PushDisabled(all_flagged);
+            if (ImGui::Button(ICON_FA_FLAG "  Add Flags", ImVec2(header_button_width, 0)) && !all_flagged) {
+                for (const GstClockTime t : cuts)
+                    tl->addFlagAt(t, 0);
+                tl->refresh();
+            }
+            ImGuiToolkit::PopDisabled(all_flagged);
+            if (!cuts.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGuiToolkit::ToolTip(all_flagged ? "All cuts are bookmarked as flags"
+                                                  : "Add bookmark flag at each cut");
+
+            // list of cuts, scrolling if longer than a few lines
+            if (!cuts.empty()) {
+                const float cuts_height = line_height * (float) MIN(cuts.size(), 6);
+                ImGui::BeginChild("##FindCuts", ImVec2(area.x, cuts_height), false);
+                ImGuiToolkit::PushFont(ImGuiToolkit::FONT_MONO);
+                for (size_t i = 0; i < cuts.size(); ++i) {
+                    char label[64];
+                    snprintf(label, 64, "%s%s##cut%d", GstToolkit::time_to_string(cuts[i]).c_str(),
+                             tl->isFlagged(cuts[i]) ? "  bookmarked" : "", (int) i);
+                    if (ImGui::Selectable(label, false, ImGuiSelectableFlags_DontClosePopups))
+                        mediaplayer_active_->seek(cuts[i]);
+                    if (ImGui::IsItemHovered())
+                        ImGuiToolkit::ToolTip("Go to this cut");
+                }
+                ImGui::PopFont();
+                ImGui::EndChild();
+            }
+
+            ///
+            /// LOOPS: trim the timeline to the loop selected
+            ///
+            const bool gaps_changed = tl->gaps() != _gaps;
+            ImGui::Spacing();
+            ImGui::AlignTextToFramePadding();
+            ImGuiToolkit::PushFont(ImGuiToolkit::FONT_BOLD);
+            ImGui::Text( ICON_FA_INFINITY "  Loops");
+            ImGui::SameLine();
+            if (loops.empty())
+                ImGui::TextDisabled("(none found)");
+            ImGui::PopFont();
+            ImGui::SameLine(pos.x + area.x - header_button_width);
+            ImGuiToolkit::PushDisabled(!gaps_changed);
+            if (ImGui::Button(ICON_FA_UNDO "  Reset", ImVec2(header_button_width, 0)) && gaps_changed) {
+                tl->setGaps(_gaps);
+                tl->refresh();
+            }
+            ImGuiToolkit::PopDisabled(!gaps_changed);
+            if (gaps_changed && ImGui::IsItemHovered())
+                ImGuiToolkit::ToolTip("Restore previous timeline");
+
+            const TimeIntervalSet sections = tl->sections();
+            ImGuiToolkit::PushFont(ImGuiToolkit::FONT_MONO);
+            for (size_t i = 0; i < loops.size(); ++i) {
+                const MediaAnalysis::Loop &l = loops[i];
+                const bool current = sections.size() == 1 && *sections.begin() == l.span;
+                char label[128];
+                // jump back to begin, compared to the usual step between two frames
+                const char *jump = l.score <= 1.2f ? "seamless" : l.score <= 1.8f ? "smooth" : "visible jump";
+                snprintf(label, 128, "%s - %s  %5.2f s  %s##loop%d",
+                         GstToolkit::time_to_string(l.span.begin).c_str(),
+                         GstToolkit::time_to_string(l.span.end).c_str(),
+                         (double) l.span.duration() / GST_SECOND, jump, (int) i);
+                // NB: keep dialog open to try another loop
+                if (ImGui::Selectable(label, current, ImGuiSelectableFlags_DontClosePopups) && !current) {
+                    // play only [begin, end[ : gaps before and after the loop
+                    tl->clearGaps();
+                    if (l.span.begin > tl->begin())
+                        tl->addGap(tl->begin(), l.span.begin);
+                    if (l.span.end < tl->end())
+                        tl->addGap(l.span.end, tl->end());
+                    tl->refresh();
+                    mediaplayer_active_->rewind();
+                }
+                if (ImGui::IsItemHovered())
+                    ImGuiToolkit::ToolTip(current ? "Timeline is trimmed to this loop"
+                                                  : "Trim timeline to this loop");
+            }
+            ImGui::PopFont();
+
+            ///
+            /// BUTTONS
+            ///
+            // cancel: restore the timeline as before the dialog
+            ImGui::Spacing();
+            ImGui::Spacing();
+            if (ImGui::Button(ICON_FA_TIMES "  Cancel", ImVec2(button_width, 0))) {
+                tl->setGaps(_gaps);
+                tl->clearFlags();
+                for (const auto &f : _flags)
+                    tl->addFlag(f);
+                tl->refresh();
+                close = true;
+            }
+            // ok: keep the changes of the timeline (one undo step)
+            ImGui::SameLine(pos.x + area.x - button_width);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Tab));
+            if (ImGui::Button(ICON_FA_CHECK "  Ok", ImVec2(button_width, 0))
+                || ImGui::IsKeyPressedMap(ImGuiKey_Enter) || ImGui::IsKeyPressedMap(ImGuiKey_KeyPadEnter)) {
+                const bool flags_changed = tl->flags() != _flags;
+                if (flags_changed || gaps_changed) {
+                    std::ostringstream oss;
+                    oss << BaseToolkit::transliterate( SystemToolkit::base_filename( _media ) ) << ": Timeline";
+                    if (flags_changed)
+                        oss << " flags at cuts";
+                    if (flags_changed && gaps_changed)
+                        oss << " and";
+                    if (gaps_changed && sections.size() == 1)
+                        oss << " loop " << GstToolkit::time_to_string(sections.begin()->begin)
+                            << " - " << GstToolkit::time_to_string(sections.begin()->end);
+                    else if (gaps_changed)
+                        oss << " gaps";
+                    Action::manager().store(oss.str());
+                }
+                close = true;
+            }
+            ImGui::PopStyleColor(1);
+        }
+        // failed or cancelled (error already logged by the analysis)
+        else {
+            _analysis.reset();
+            close = true;
+        }
+
+        if (close)
+            ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
 }

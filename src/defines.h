@@ -372,6 +372,7 @@
 #define DIALOG_TIMELINE_DURATION    ICON_FA_CLOCK "  Set timeline duration"
 #define DIALOG_GST_EFFECT     " Gstreamer Video effect"
 #define DIALOG_EXPORT_SECTIONS ICON_FA_FILE_EXPORT ICON_FA_FILE_VIDEO "  Export timeline to video"
+#define DIALOG_FIND_CUTS_LOOPS ICON_FA_SEARCH_LOCATION "  Find cuts and loops"
 #define LABEL_SHADER_EMBEDDED ICON_FA_FILE_ALT "  Embedded code"
 #define LABEL_SHADER_SAVE     ICON_FA_FILE_DOWNLOAD "  Save as"
 #define LABEL_SHADER_ADD      ICON_FA_FILE_MEDICAL  "  Load"

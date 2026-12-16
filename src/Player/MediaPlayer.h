@@ -415,6 +415,10 @@ protected:
 
     // GST & Play status
     GstClockTime position_;
+    GstClockTime segment_limit_;  // end of the section played (in the direction of play)
+    gint64 display_time_;  // monotonic time when the last frame was displayed
+    gint64 hold_until_;    // monotonic time to display the first frame after a jump
+    gint64 frame_duration_us() const; // display duration of a frame
     LoopMode loop_;
     LoopStatus loop_status_;
     TimeInterval current_flag_;

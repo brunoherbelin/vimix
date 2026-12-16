@@ -33,6 +33,7 @@ class SourceControlWindow : public WorkspaceWindow
     // re-usable ui parts
     void DrawButtonBar(ImVec2 bottom, float width);
     void DrawExportSectionsDialog(ImVec2 top, ImVec2 rendersize);
+    void DrawFindCutsLoopsDialog(ImVec2 top, ImVec2 rendersize);
     int SourceButton(Source *s, ImVec2 framesize);
 
     // Render the sources dynamically selected
@@ -54,6 +55,7 @@ class SourceControlWindow : public WorkspaceWindow
     bool mediaplayer_edit_fading_;
     int  mediaplayer_set_duration_;
     bool mediaplayer_export_sections_;
+    bool mediaplayer_find_cuts_loops_;
     bool mediaplayer_edit_pipeline_;
     bool mediaplayer_mode_;
     bool mediaplayer_slider_pressed_;

@@ -284,7 +284,7 @@ std::string Transcoder::generateOutputFilename(const std::string& input, const T
         if (options.stream_copy)
             suffix += "_copy";
         else if (options.force_keyframes)
-            suffix += "_bidir";
+            suffix += "_fastseek";
         if (options.force_no_audio)
             suffix += "_noaudio";
     }
@@ -525,13 +525,13 @@ bool Transcoder::start(const TranscoderOptions& options)
             return false;
         }
 
-        // Tighten the keyframe interval for smoother backward playback (no-op
+        // Tighten the keyframe interval for fast seeking (no-op
         // for ProRes/JPEG, which are already all-intra)
         if (options.force_keyframes) {
             int interval = GstToolkit::getPlayBackwardGop(options.profile(), frame_out_width, frame_out_height);
             std::string patched = apply_keyframe_interval(video_encoder, interval);
             if (patched != video_encoder)
-                Log::Info("Transcoder: keyframe interval set to %d frames for backward playback", interval);
+                Log::Info("Transcoder: keyframe interval set to %d frames for fast seeking", interval);
             video_encoder = patched;
         }
     }

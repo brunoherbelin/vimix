@@ -115,8 +115,11 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     ImGui::Spacing();
     // Keyframes
     bool force_keyframes = Settings::application.transcode_options[0] != 0;
-    ImGuiToolkit::ButtonSwitch( "Backward playback", &force_keyframes,
-    "Optimize for backward playback by adding keyframes",
+    ImGuiToolkit::ButtonSwitch( "Fast seek", &force_keyframes,
+    "Add frequent keyframes for quick and accurate seeking:\n"
+    "smoother backward and bounce playback, loops on timeline\n"
+    "sections, jumps to bookmarks and scrubbing.\n"
+    "The file is larger.",
     enabled && transcode_profile != GstToolkit::JPEG_MULTI);
     Settings::application.transcode_options[0] = force_keyframes ? 1 : 0;
     // audio: upscaling splits the pipeline around the GPU inference,

@@ -37,6 +37,7 @@ set(VMIX_SRCS
     Overlay.cpp
     Playlist.cpp
     MediaPreviews.cpp
+    MediaAnalysis.cpp
     Recorder.cpp
     RenderingManager.cpp
     Resource.cpp
