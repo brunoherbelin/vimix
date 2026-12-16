@@ -18,9 +18,20 @@
 **/
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <stdexcept>
+
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+#include <immintrin.h>
+#define VIMIX_X86 1
+#endif
+
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#define VIMIX_NEON 1
+#endif
 
 #include <gst/gst.h>
 #include <gst/app/gstappsink.h>
@@ -149,13 +160,160 @@ struct Reader
     }
 };
 
+// sum of absolute differences of two uint8 buffers; returns true and stops as
+// soon as the sum exceeds abort (early exit), otherwise accumulates the full sum
+[[maybe_unused]] inline bool sad_scalar(const uint8_t *a, const uint8_t *b, size_t n, uint32_t &sum, uint64_t abort)
+{
+    for (size_t i = 0; i < n; ++i) {
+        sum += a[i] > b[i] ? uint32_t(a[i] - b[i]) : uint32_t(b[i] - a[i]);
+        if (sum > abort)
+            return true;
+    }
+    return false;
+}
+
+#if defined(VIMIX_X86) && (defined(__SSE2__) || defined(_M_X64))
+// SSE2 is part of the x86-64 baseline
+inline bool sad_sse2(const uint8_t *a, const uint8_t *b, size_t n, uint32_t &sum, uint64_t abort)
+{
+    __m128i acc = _mm_setzero_si128();
+    size_t i = 0;
+    int k = 0;
+    for (; i + 16 <= n; i += 16, ++k) {
+        acc = _mm_add_epi64(acc, _mm_sad_epu8(_mm_loadu_si128(reinterpret_cast<const __m128i *>(a + i)),
+                                              _mm_loadu_si128(reinterpret_cast<const __m128i *>(b + i))));
+        if (k % 8 == 7) {  // check every 128 bytes
+            uint64_t lanes[2];
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(lanes), acc);
+            if (lanes[0] + lanes[1] > abort) {
+                sum = uint32_t(lanes[0] + lanes[1]);
+                return true;
+            }
+        }
+    }
+    uint64_t lanes[2];
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(lanes), acc);
+    sum = uint32_t(lanes[0] + lanes[1]);
+    for (; i < n; ++i) {
+        sum += a[i] > b[i] ? uint32_t(a[i] - b[i]) : uint32_t(b[i] - a[i]);
+        if (sum > abort)
+            return true;
+    }
+    return false;
+}
+#endif
+
+#if defined(VIMIX_X86) && (defined(__AVX2__) || (defined(__GNUC__) && defined(__SSE2__)))
+#if defined(__AVX2__)
+#define VIMIX_TARGET_AVX2
+#else
+#define VIMIX_TARGET_AVX2 __attribute__((target("avx2")))
+#endif
+VIMIX_TARGET_AVX2
+inline bool sad_avx2(const uint8_t *a, const uint8_t *b, size_t n, uint32_t &sum, uint64_t abort)
+{
+    __m256i acc = _mm256_setzero_si256();
+    size_t i = 0;
+    int k = 0;
+    for (; i + 32 <= n; i += 32, ++k) {
+        acc = _mm256_add_epi64(acc, _mm256_sad_epu8(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(a + i)),
+                                                    _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b + i))));
+        if (k % 4 == 3) {  // check every 128 bytes
+            uint64_t lanes[4];
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(lanes), acc);
+            if (lanes[0] + lanes[1] + lanes[2] + lanes[3] > abort) {
+                sum = uint32_t(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+                return true;
+            }
+        }
+    }
+    uint64_t lanes[4];
+    _mm256_storeu_si256(reinterpret_cast<__m256i *>(lanes), acc);
+    sum = uint32_t(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+    for (; i < n; ++i) {
+        sum += a[i] > b[i] ? uint32_t(a[i] - b[i]) : uint32_t(b[i] - a[i]);
+        if (sum > abort)
+            return true;
+    }
+    return false;
+}
+#endif
+
+#if defined(VIMIX_NEON)
+// NEON is part of the ARM64 (Apple Silicon) baseline
+inline bool sad_neon(const uint8_t *a, const uint8_t *b, size_t n, uint32_t &sum, uint64_t abort)
+{
+    uint32x4_t acc = vdupq_n_u32(0);
+    size_t i = 0;
+    int k = 0;
+    for (; i + 16 <= n; i += 16, ++k) {
+        const uint8x16_t d = vabdq_u8(vld1q_u8(a + i), vld1q_u8(b + i));
+        acc = vpadalq_u16(acc, vmovl_u8(vget_low_u8(d)));
+        acc = vpadalq_u16(acc, vmovl_u8(vget_high_u8(d)));
+        if (k % 8 == 7) {  // check every 128 bytes
+            uint32_t lanes[4];
+            vst1q_u32(lanes, acc);
+            if (uint64_t(lanes[0]) + lanes[1] + lanes[2] + lanes[3] > abort) {
+                sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+                return true;
+            }
+        }
+    }
+    uint32_t lanes[4];
+    vst1q_u32(lanes, acc);
+    sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+    for (; i < n; ++i) {
+        sum += a[i] > b[i] ? uint32_t(a[i] - b[i]) : uint32_t(b[i] - a[i]);
+        if (sum > abort)
+            return true;
+    }
+    return false;
+}
+#endif
+
+using SadFn = bool (*)(const uint8_t *, const uint8_t *, size_t, uint32_t &, uint64_t);
+
+// fastest available implementation on this CPU
+inline bool sad(const uint8_t *a, const uint8_t *b, size_t n, uint32_t &sum, uint64_t abort)
+{
+#if defined(VIMIX_X86) && defined(__SSE2__) && defined(__GNUC__) \
+    && (!defined(__has_builtin) || __has_builtin(__builtin_cpu_supports))
+    static const SadFn fn = [] {
+        if (__builtin_cpu_supports("avx2"))
+            return sad_avx2;
+        return sad_sse2;
+    }();
+    return fn(a, b, n, sum, abort);
+#elif defined(VIMIX_X86) && defined(__AVX2__)
+    return sad_avx2(a, b, n, sum, abort);
+#elif defined(VIMIX_X86) && (defined(__SSE2__) || defined(_M_X64))
+    return sad_sse2(a, b, n, sum, abort);
+#elif defined(VIMIX_NEON)
+    return sad_neon(a, b, n, sum, abort);
+#else
+    return sad_scalar(a, b, n, sum, abort);
+#endif
+}
+
 // mean absolute difference of two images, 0 to 1
 float difference(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
 {
     uint32_t sum = 0;
-    for (size_t i = 0; i < a.size(); ++i)
-        sum += std::abs(int(a[i]) - int(b[i]));
+    sad(a.data(), b.data(), a.size(), sum, UINT64_MAX);
     return float(sum) / (255.f * a.size());
+}
+
+// true if the mean absolute difference of two images is strictly greater than
+// limit, 0 to 1 (early exit: most pairs rejected in the loop search stop early)
+bool difference_above(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b, float limit)
+{
+    const size_t n = a.size();
+    // margin so that an early exit can never change the decision of the full comparison
+    const uint64_t abort = uint64_t(double(limit) * 255.0 * double(n) * (1.0 + 1e-6) + 1.0);
+    uint32_t sum = 0;
+    if (sad(a.data(), b.data(), n, sum, abort))
+        return true;
+    return float(sum) / (255.f * n) > limit;
 }
 
 // difference remaining when every block of image b is searched around the same
@@ -380,7 +538,7 @@ std::vector<MediaAnalysis::Loop> find_loops(const std::vector<Frame> &frames, do
                 continue;
             // usual change between two frames of the segment
             const float step = std::max(0.001f, float((steps[j] - steps[i]) / (j - i)));
-            if (difference(frames[i].gray, frames[j].gray) > tolerance * step)
+            if (difference_above(frames[i].gray, frames[j].gray, tolerance * step))
                 continue;
             // frame j should look like frame i, so should their neighbours
             // (same image AND same movement)
