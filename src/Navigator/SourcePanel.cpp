@@ -52,7 +52,7 @@
 
 // Transcoding options for a video source: codec, upscaling model, speed-up,
 // keyframes and audio. Fills `options` with what the user has selected; `enabled` is
-// false while a transcoding is running, which freezes the switches.
+// false while a transcoding is running, which freezes all the options.
 static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, TranscoderOptions &options)
 {
     // transcoding is done at the resolution of the source video: the user
@@ -60,6 +60,8 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     const int source_width = (int) mp->width();
     const int source_height = (int) mp->height();
     int transcode_profile = Settings::application.transcode_options[1];
+
+    ImGuiToolkit::PushDisabled(!enabled);
 
     // Codec
     ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
@@ -120,7 +122,7 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     "smoother backward and bounce playback, loops on timeline\n"
     "sections, jumps to bookmarks and scrubbing.\n"
     "The file is larger.",
-    enabled && transcode_profile != GstToolkit::JPEG_MULTI);
+    transcode_profile != GstToolkit::JPEG_MULTI);
     Settings::application.transcode_options[0] = force_keyframes ? 1 : 0;
     // audio: upscaling splits the pipeline around the GPU inference,
     // which no audio stream can cross, and speeding up needs the soundtouch
@@ -132,9 +134,11 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
     upscale_factor > 1 ? "Audio tracks cannot be kept when upscaling"
     : upspeed_no_audio ? "Audio tracks cannot be kept when speeding up (GStreamer soundtouch plugin missing)"
                        : "Do not include audio tracks in produced video",
-    enabled && transcode_profile != GstToolkit::JPEG_MULTI && !audio_forced);
+    transcode_profile != GstToolkit::JPEG_MULTI && !audio_forced);
     if (!audio_forced)
         Settings::application.transcode_options[2] = force_no_audio ? 1 : 0;
+
+    ImGuiToolkit::PopDisabled(!enabled);
 
     options = TranscoderOptions( static_cast<GstToolkit::Profile>(transcode_profile),
                                  force_keyframes, force_no_audio, transcode_upscaler );
@@ -144,9 +148,12 @@ static void renderTranscodingPanelVideo(MediaPlayer *mp, bool enabled, Transcode
 // Transcoding options for still images (a single image or the images of a
 // sequence) of the given resolution: format and upscaling model. Keyframes,
 // audio and backward playback have no meaning for images and are not shown.
-static void renderTranscodingPanelImage(int source_width, int source_height, bool, TranscoderOptions &options)
+// `enabled` is false while a transcoding is running, which freezes the options.
+static void renderTranscodingPanelImage(int source_width, int source_height, bool enabled, TranscoderOptions &options)
 {
     int transcode_format = Settings::application.transcode_image_format;
+
+    ImGuiToolkit::PushDisabled(!enabled);
 
     // Image format
     ImGui::SetNextItemWidth(IMGUI_RIGHT_ALIGN);
@@ -172,6 +179,8 @@ static void renderTranscodingPanelImage(int source_width, int source_height, boo
         if (ImGuiToolkit::TextButton("Upscale"))
             Settings::application.transcode_upscaler = transcode_upscaler = Upscaler::NONE;
     }
+
+    ImGuiToolkit::PopDisabled(!enabled);
 
     options = TranscoderOptions( static_cast<GstToolkit::Image>(transcode_format),
                                  transcode_upscaler );
