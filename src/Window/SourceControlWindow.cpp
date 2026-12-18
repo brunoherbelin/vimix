@@ -2737,7 +2737,7 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
     if (mediaplayer_edit_panel_ && mediaplayer_active_->isEnabled()) {
 
         const ImVec2 gap_dialog_size(buttons_width_ * 3.0f, buttons_height_ * 1.42);
-        const ImVec2 gap_dialog_pos = rendersize + ImVec2(h_space_, buttons_height_) - gap_dialog_size;
+        const ImVec2 gap_dialog_pos = rendersize + ImVec2(h_space_, buttons_height_ - v_space_) - gap_dialog_size;
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyle().Colors[ImGuiCol_PopupBg] );
         ImGui::SetCursorPos(gap_dialog_pos);
@@ -2809,14 +2809,50 @@ void SourceControlWindow::RenderMediaPlayer(MediaSource *ms)
             ImGui::SameLine(0, 0);
             ImVec2 draw_pos = ImGui::GetCursorPos();
             float w = gap_dialog_size.x - 4.f * ImGui::GetTextLineHeightWithSpacing() ;
+            // test if there are flags that we can list as possible times for cut
+            bool has_flags = tl->numFlags() > 0;
+            // prepare space for combo selection of flag times
+            if (has_flags)
+                w -= ImGui::GetTextLineHeightWithSpacing() + IMGUI_SAME_LINE;
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 11));
             ImGui::SetNextItemWidth(w - draw_pos.x - IMGUI_SAME_LINE); // VARIABLE WIDTH
             ImGuiToolkit::InputTime("##TimeCut", &target_time, tl->duration(), &target_time_valid);
             ImGui::PopStyleVar();
 
-            /// CUT LEFT TIME
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
             ImGui::SetCursorPos( ImVec2(w, draw_pos.y));
+
+            // BUTTON opening a POPUP to select a flag time
+            if (has_flags) { // test if there are flags in the timeline
+                ImGuiToolkit::PushFont(ImGuiToolkit::FONT_DEFAULT);
+
+                ImGui::SameLine(0, IMGUI_SAME_LINE * 0.5f);
+                if (ImGui::Button(ICON_FA_FLAG, ImVec2(0, buttons_height_)))
+                    ImGui::OpenPopup("FlagsTimesPopup");
+                ImGui::SameLine(0, 0);
+
+                if (ImGui::BeginPopup("FlagsTimesPopup")) {
+
+                    ImGui::TextDisabled("Flags timing");
+                    // loop on all the flags of the timeline to list their times
+                    const TimeIntervalSet flags = tl->flags();
+                    int flag_index = 0;
+                    for (const TimeInterval &flag : flags) {
+                        const GstClockTime flag_time = flag.midpoint();
+                        const std::string label = ICON_FA_FLAG " " + std::to_string(flag_index) + " (" + GstToolkit::time_to_string(flag_time) + ")";
+                        if (ImGui::Selectable(label.c_str())) {
+                            target_time = flag_time;
+                            target_time_valid = true;
+                        }
+                        ++flag_index;
+                    }
+                    ImGui::EndPopup();
+                }
+                ImGui::PopFont();
+            }
+
+            /// CUT LEFT TIME
+            ImGui::SameLine(0, IMGUI_SAME_LINE);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
             if (ImGuiToolkit::ButtonIcon(ICON_VI_CUT_TIME_LEFT, "Cut left at given time", target_time_valid)) {
                 tl->cut(target_time, true);
                 tl->refresh();
